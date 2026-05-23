@@ -1,0 +1,21 @@
+{
+  "name": "baby",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "start": "npm run start --workspace @baby/mobile",
+    "dev:api": "npm run dev --workspace @baby/api",
+    "lint": "npm run lint --workspace @baby/shared && npm run lint --workspace @baby/api && npm run lint --workspace @baby/mobile",
+    "typecheck": "npm run typecheck --workspace @baby/shared && npm run typecheck --workspace @baby/api && npm run typecheck --workspace @baby/mobile",
+    "test": "node ./scripts/run-root-tests.mjs",
+    "build": "npm run build --workspace @baby/shared && npm run build --workspace @baby/api && npm run build --workspace @baby/mobile"
+  },
+  "engines": {
+    "node": ">=24.13.0",
+    "npm": ">=11.6.2"
+  }
+}

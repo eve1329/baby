@@ -1,0 +1,12 @@
+node_modules/
+apps/mobile/node_modules/
+apps/mobile/build/
+apps/mobile/coverage/
+apps/mobile/android/.gradle/
+apps/mobile/android/app/build/
+apps/mobile/android/build/
+apps/mobile/ios/Pods/
+apps/mobile/vendor/
+apps/api/dist/
+packages/shared/dist/
+tmp/
