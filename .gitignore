@@ -9,4 +9,8 @@ apps/mobile/ios/Pods/
 apps/mobile/vendor/
 apps/api/dist/
 packages/shared/dist/
+packages/shared/src/auth.js
+packages/shared/src/index.js
+packages/shared/src/pairing.js
+packages/shared/src/sharing.js
 tmp/

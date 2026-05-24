@@ -2,7 +2,13 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "src",
+    "baseUrl": "../..",
+    "paths": {
+      "@baby/shared": [
+        "packages/shared/dist/index.d.ts"
+      ]
+    }
   },
   "exclude": [
     "test/**/*"

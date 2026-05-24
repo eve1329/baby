@@ -1,3 +1,6 @@
+import type { ActivePairingSummary } from './pairing.js';
+import { activePairingSchema } from './pairing.js';
+
 export const AUTH_PLATFORM_VALUES = ['ios', 'android'] as const;
 export const EMAIL_PATTERN = '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$';
 
@@ -15,7 +18,7 @@ export type AuthenticatedSession = {
   deviceLabel: string;
 };
 
-export type PairingSummary = null;
+export type PairingSummary = ActivePairingSummary | null;
 
 export type AuthSessionState = {
   user: AuthenticatedUser;
@@ -63,7 +66,12 @@ export const authSessionStateSchema = {
   properties: {
     user: authUserSchema,
     session: authSessionSchema,
-    pairing: { type: 'null' },
+    pairing: {
+      anyOf: [
+        activePairingSchema,
+        { type: 'null' },
+      ],
+    },
   },
 } as const;
 
@@ -88,7 +96,12 @@ export const authSuccessResponseSchema = {
   properties: {
     user: authUserSchema,
     session: authSessionSchema,
-    pairing: { type: 'null' },
+    pairing: {
+      anyOf: [
+        activePairingSchema,
+        { type: 'null' },
+      ],
+    },
     accessToken: { type: 'string', minLength: 1 },
     refreshToken: { type: 'string', minLength: 1 },
   },

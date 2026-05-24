@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { Pool } from 'pg';
+import type {
+  AuthSessionState,
+  AuthSuccessResponse,
+} from '@baby/shared';
 import {
   afterAll,
   beforeAll,
@@ -14,36 +18,6 @@ import { buildApp } from '../src/app.js';
 const databaseUrl =
   process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54329/baby';
 const defaultPassword = 'Password123!';
-
-type AuthPayload = {
-  user: {
-    id: string;
-    email: string;
-  };
-  session: {
-    id: string;
-    deviceId: string;
-    platform: 'ios' | 'android';
-    deviceLabel: string;
-  };
-  accessToken: string;
-  refreshToken: string;
-  pairing: null;
-};
-
-type SessionPayload = {
-  user: {
-    id: string;
-    email: string;
-  };
-  session: {
-    id: string;
-    deviceId: string;
-    platform: 'ios' | 'android';
-    deviceLabel: string;
-  };
-  pairing: null;
-};
 
 type Credentials = {
   email: string;
@@ -71,7 +45,17 @@ describe('auth session lifecycle', () => {
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE TABLE sessions, devices, users CASCADE');
+    await pool.query(`
+      TRUNCATE TABLE
+        sharing_consents,
+        pairing_members,
+        pairings,
+        pairing_invitations,
+        sessions,
+        devices,
+        users
+      CASCADE
+    `);
   });
 
   afterAll(async () => {
@@ -89,7 +73,7 @@ describe('auth session lifecycle', () => {
 
     expect(response.statusCode).toBe(201);
 
-    const payload = response.json<AuthPayload>();
+    const payload = response.json<AuthSuccessResponse>();
 
     expect(payload.user.email).toBe('fresh.user@example.com');
     expect(payload.session.deviceId).toBe('ios-device-1');
@@ -101,7 +85,7 @@ describe('auth session lifecycle', () => {
     const me = await getSession(app, payload.accessToken);
 
     expect(me.statusCode).toBe(200);
-    expect(me.json<SessionPayload>()).toEqual({
+    expect(me.json<AuthSessionState>()).toEqual({
       user: payload.user,
       session: payload.session,
       pairing: null,
@@ -160,7 +144,7 @@ describe('auth session lifecycle', () => {
 
     expect(valid.statusCode).toBe(200);
 
-    const payload = valid.json<AuthPayload>();
+    const payload = valid.json<AuthSuccessResponse>();
     expect(payload.user.email).toBe('login@example.com');
     expect(payload.session.deviceId).toBe('ios-device-2');
     expect(payload.session.platform).toBe('android');
@@ -174,7 +158,7 @@ describe('auth session lifecycle', () => {
       deviceLabel: 'Refresh Device',
     });
 
-    const initial = registration.json<AuthPayload>();
+    const initial = registration.json<AuthSuccessResponse>();
 
     const refresh = await app.inject({
       method: 'POST',
@@ -186,7 +170,7 @@ describe('auth session lifecycle', () => {
 
     expect(refresh.statusCode).toBe(200);
 
-    const refreshed = refresh.json<AuthPayload>();
+    const refreshed = refresh.json<AuthSuccessResponse>();
     expect(refreshed.refreshToken).not.toBe(initial.refreshToken);
     expect(refreshed.session.id).toBe(initial.session.id);
 
@@ -219,7 +203,7 @@ describe('auth session lifecycle', () => {
       deviceLabel: 'Pixel',
     });
 
-    const deviceTwo = secondLogin.json<AuthPayload>();
+    const deviceTwo = secondLogin.json<AuthSuccessResponse>();
 
     const firstLogin = await login(app, {
       email: 'multidevice@example.com',
@@ -228,7 +212,7 @@ describe('auth session lifecycle', () => {
       deviceLabel: 'iPhone',
     });
 
-    const deviceOne = firstLogin.json<AuthPayload>();
+    const deviceOne = firstLogin.json<AuthSuccessResponse>();
 
     const logout = await app.inject({
       method: 'POST',
@@ -243,7 +227,7 @@ describe('auth session lifecycle', () => {
 
     const stillActiveMe = await getSession(app, deviceTwo.accessToken);
     expect(stillActiveMe.statusCode).toBe(200);
-    expect(stillActiveMe.json<SessionPayload>().session.deviceId).toBe(
+    expect(stillActiveMe.json<AuthSessionState>().session.deviceId).toBe(
       'shared-account-android',
     );
   });
@@ -268,7 +252,7 @@ describe('auth session lifecycle', () => {
       deviceLabel: 'Revoked Device',
     });
 
-    const payload = registration.json<AuthPayload>();
+    const payload = registration.json<AuthSuccessResponse>();
 
     await pool.query(
       'UPDATE sessions SET revoked_at = NOW(), updated_at = NOW() WHERE id = $1',

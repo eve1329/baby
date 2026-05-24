@@ -1,10 +1,15 @@
 import type {
   FastifyInstance,
-  FastifyReply,
-  FastifyRequest,
 } from 'fastify';
 import type { AuthService, AuthPlatform } from './service.js';
-import { AuthError } from './service.js';
+import {
+  authCredentialsRequestSchema,
+  authErrorResponseSchema,
+  authSessionStateSchema,
+  authSuccessResponseSchema,
+  refreshSessionRequestSchema,
+} from './schemas.js';
+import { requireSession, sendAuthError } from './http.js';
 
 type CredentialsBody = {
   email: string;
@@ -18,91 +23,17 @@ type RefreshBody = {
   refreshToken: string;
 };
 
-const emailPattern = '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$';
-
-const authSessionStateSchema = {
-  type: 'object',
-  required: ['user', 'session', 'pairing'],
-  properties: {
-    user: {
-      type: 'object',
-      required: ['id', 'email'],
-      properties: {
-        id: { type: 'string', minLength: 1 },
-        email: { type: 'string', pattern: emailPattern },
-      },
-    },
-    session: {
-      type: 'object',
-      required: ['id', 'deviceId', 'platform', 'deviceLabel'],
-      properties: {
-        id: { type: 'string', minLength: 1 },
-        deviceId: { type: 'string', minLength: 1 },
-        platform: {
-          type: 'string',
-          enum: ['ios', 'android'],
-        },
-        deviceLabel: { type: 'string', minLength: 1, maxLength: 120 },
-      },
-    },
-    pairing: { type: 'null' },
-  },
-} as const;
-
-const authSuccessSchema = {
-  type: 'object',
-  required: ['user', 'session', 'pairing', 'accessToken', 'refreshToken'],
-  properties: {
-    ...authSessionStateSchema.properties,
-    accessToken: { type: 'string', minLength: 1 },
-    refreshToken: { type: 'string', minLength: 1 },
-  },
-} as const;
-
-const authErrorSchema = {
-  type: 'object',
-  required: ['message'],
-  properties: {
-    message: { type: 'string', minLength: 1 },
-  },
-} as const;
-
-const credentialsSchema = {
-  type: 'object',
-  required: ['email', 'password', 'deviceId', 'platform', 'deviceLabel'],
-  additionalProperties: false,
-  properties: {
-    email: { type: 'string', pattern: emailPattern },
-    password: { type: 'string', minLength: 8, maxLength: 256 },
-    deviceId: { type: 'string', minLength: 1, maxLength: 200 },
-    platform: {
-      type: 'string',
-      enum: ['ios', 'android'],
-    },
-    deviceLabel: { type: 'string', minLength: 1, maxLength: 120 },
-  },
-} as const;
-
-const refreshSchema = {
-  type: 'object',
-  required: ['refreshToken'],
-  additionalProperties: false,
-  properties: {
-    refreshToken: { type: 'string', minLength: 1 },
-  },
-} as const;
-
 export async function registerAuthRoutes(
   app: FastifyInstance,
   authService: AuthService,
 ) {
   app.post<{ Body: CredentialsBody }>('/auth/register', {
     schema: {
-      body: credentialsSchema,
+      body: authCredentialsRequestSchema,
       response: {
-        201: authSuccessSchema,
-        400: authErrorSchema,
-        409: authErrorSchema,
+        201: authSuccessResponseSchema,
+        400: authErrorResponseSchema,
+        409: authErrorResponseSchema,
       },
     },
   }, async (request, reply) => {
@@ -117,11 +48,11 @@ export async function registerAuthRoutes(
 
   app.post<{ Body: CredentialsBody }>('/auth/login', {
     schema: {
-      body: credentialsSchema,
+      body: authCredentialsRequestSchema,
       response: {
-        200: authSuccessSchema,
-        400: authErrorSchema,
-        401: authErrorSchema,
+        200: authSuccessResponseSchema,
+        400: authErrorResponseSchema,
+        401: authErrorResponseSchema,
       },
     },
   }, async (request, reply) => {
@@ -134,11 +65,11 @@ export async function registerAuthRoutes(
 
   app.post<{ Body: RefreshBody }>('/auth/refresh', {
     schema: {
-      body: refreshSchema,
+      body: refreshSessionRequestSchema,
       response: {
-        200: authSuccessSchema,
-        400: authErrorSchema,
-        401: authErrorSchema,
+        200: authSuccessResponseSchema,
+        400: authErrorResponseSchema,
+        401: authErrorResponseSchema,
       },
     },
   }, async (request, reply) => {
@@ -153,7 +84,7 @@ export async function registerAuthRoutes(
     schema: {
       response: {
         200: authSessionStateSchema,
-        401: authErrorSchema,
+        401: authErrorResponseSchema,
       },
     },
   }, async (request, reply) => {
@@ -169,7 +100,7 @@ export async function registerAuthRoutes(
     schema: {
       response: {
         204: { type: 'null' },
-        401: authErrorSchema,
+        401: authErrorResponseSchema,
       },
     },
   }, async (request, reply) => {
@@ -182,34 +113,4 @@ export async function registerAuthRoutes(
       return sendAuthError(reply, error);
     }
   });
-}
-
-async function requireSession(
-  request: FastifyRequest,
-  authService: AuthService,
-) {
-  const authorization = request.headers.authorization;
-
-  if (!authorization?.startsWith('Bearer ')) {
-    throw new AuthError(401, 'Authentication required.');
-  }
-
-  const accessToken = authorization.slice('Bearer '.length).trim();
-
-  if (!accessToken) {
-    throw new AuthError(401, 'Authentication required.');
-  }
-
-  return authService.authenticate(accessToken);
-}
-
-function sendAuthError(reply: FastifyReply, error: unknown) {
-  if (error instanceof AuthError) {
-    reply.code(error.statusCode);
-    return {
-      message: error.message,
-    };
-  }
-
-  throw error;
 }
