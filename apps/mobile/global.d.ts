@@ -1,1 +1,1 @@
-declare module '@baby/shared';
+export {};

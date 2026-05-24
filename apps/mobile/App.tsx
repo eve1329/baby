@@ -3,11 +3,14 @@ import {
   Pressable,
   ScrollView,
   StatusBar,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
+  TextStyle,
   useColorScheme,
   View,
+  ViewStyle,
 } from 'react-native';
 import {
   SafeAreaProvider,
@@ -20,20 +23,61 @@ import {
   loadStoredSession,
   saveStoredSession,
 } from './src/auth/storage';
-import type { AuthSuccessResponse } from './src/auth/types';
+import type {
+  ActivePairingSummary,
+  AuthSessionState,
+  AuthSuccessResponse,
+  PairingInvitationListResponse,
+  PairingInvitationSummary,
+  SharingStateResponse,
+  SharingStatus,
+} from './src/auth/types';
 
 type AuthMode = 'login' | 'register';
 type ProtectedTab = 'home' | 'sharing' | 'latest' | 'history';
+type SharingAction = 'enable' | 'pause' | 'revoke';
 
 type AuthFormState = {
   email: string;
   password: string;
 };
 
+type ProtectedSurfaceProps = {
+  activeInvitationId: string | null;
+  activePairing: ActivePairingSummary | null;
+  activeSharingAction: SharingAction | null;
+  activeSharingStatus: SharingStatus;
+  activeTab: ProtectedTab;
+  bodyStyle: StyleProp<TextStyle>;
+  inviteeEmail: string;
+  invitations: PairingInvitationListResponse;
+  isLoadingProtectedState: boolean;
+  isSubmittingInvite: boolean;
+  onAcceptInvitation: (invitationId: string) => void;
+  onChangeInviteeEmail: (email: string) => void;
+  onRunSharingAction: (action: SharingAction) => void;
+  partnerSharing: SharingStatus;
+  sharingState: SharingStateResponse | null;
+  submitInvitation: () => void;
+  surfaceStyle: StyleProp<ViewStyle>;
+  titleStyle: StyleProp<TextStyle>;
+};
+
 const initialFormState: AuthFormState = {
   email: '',
   password: '',
 };
+
+const emptyInvitations: PairingInvitationListResponse = {
+  incoming: [],
+  outgoing: [],
+};
+
+const authResetMessages = new Set([
+  'Authentication required.',
+  'Session expired. Please log in again.',
+  'Your session expired. Please sign in again.',
+]);
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -67,43 +111,186 @@ function AppContent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [session, setSession] = useState<AuthSuccessResponse | null>(null);
   const [activeTab, setActiveTab] = useState<ProtectedTab>('home');
+  const [invitations, setInvitations] =
+    useState<PairingInvitationListResponse>(emptyInvitations);
+  const [sharingState, setSharingState] = useState<SharingStateResponse | null>(null);
+  const [inviteeEmail, setInviteeEmail] = useState('');
   const [protectedMessage, setProtectedMessage] = useState<string | null>(null);
+  const [protectedError, setProtectedError] = useState<string | null>(null);
   const [isValidatingSession, setIsValidatingSession] = useState(false);
+  const [isLoadingProtectedState, setIsLoadingProtectedState] = useState(false);
+  const [isSubmittingInvite, setIsSubmittingInvite] = useState(false);
+  const [activeInvitationId, setActiveInvitationId] = useState<string | null>(null);
+  const [activeSharingAction, setActiveSharingAction] =
+    useState<SharingAction | null>(null);
   const activeSessionRef = useRef<AuthSuccessResponse | null>(null);
   const lastValidatedKeyRef = useRef<string | null>(null);
+  const protectedLoadRequestRef = useRef(0);
 
   useEffect(() => {
     activeSessionRef.current = session;
   }, [session]);
 
-  const clearProtectedState = useCallback(() => {
+  const resetProtectedState = useCallback(() => {
     setActiveTab('home');
+    setInvitations(emptyInvitations);
+    setSharingState(null);
+    setInviteeEmail('');
     setProtectedMessage(null);
+    setProtectedError(null);
+    setIsLoadingProtectedState(false);
+    setIsSubmittingInvite(false);
+    setActiveInvitationId(null);
+    setActiveSharingAction(null);
+  }, []);
+
+  const persistSession = useCallback(async (nextSession: AuthSuccessResponse) => {
+    activeSessionRef.current = nextSession;
+    setSession(nextSession);
+    await saveStoredSession(nextSession);
   }, []);
 
   const applyAuthenticatedSession = useCallback(
     async (nextSession: AuthSuccessResponse) => {
-      setSession(nextSession);
       setAuthError(null);
-      clearProtectedState();
+      resetProtectedState();
       lastValidatedKeyRef.current = null;
-      await saveStoredSession(nextSession);
+      await persistSession(nextSession);
     },
-    [clearProtectedState],
+    [persistSession, resetProtectedState],
   );
 
   const resetToAuth = useCallback(
     async (message?: string) => {
       await clearStoredSession();
+      activeSessionRef.current = null;
       setSession(null);
       setIsSubmitting(false);
-      clearProtectedState();
+      resetProtectedState();
       lastValidatedKeyRef.current = null;
       setAuthMode('login');
       setAuthForm(initialFormState);
       setAuthError(message ?? null);
     },
-    [clearProtectedState],
+    [resetProtectedState],
+  );
+
+  const syncSessionState = useCallback(
+    async (nextState: AuthSessionState) => {
+      const currentSession = activeSessionRef.current;
+
+      if (!currentSession) {
+        return;
+      }
+
+      const nextSession: AuthSuccessResponse = {
+        ...currentSession,
+        ...nextState,
+      };
+
+      if (isSamePairing(currentSession.pairing, nextSession.pairing)) {
+        activeSessionRef.current = nextSession;
+        setSession(nextSession);
+        return;
+      }
+
+      await persistSession(nextSession);
+    },
+    [persistSession],
+  );
+
+  const handleProtectedAuthError = useCallback(
+    async (error: unknown, fallbackMessage: string) => {
+      const message = getErrorMessage(error, fallbackMessage);
+
+      if (authResetMessages.has(message)) {
+        await resetToAuth(message);
+        return null;
+      }
+
+      return message;
+    },
+    [resetToAuth],
+  );
+
+  const loadProtectedState = useCallback(
+    async (currentSession: AuthSuccessResponse) => {
+      const requestId = protectedLoadRequestRef.current + 1;
+      protectedLoadRequestRef.current = requestId;
+      setIsLoadingProtectedState(true);
+
+      try {
+        const [pairingResponse, invitationResponse] = await Promise.all([
+          authApi.getActivePairing(currentSession.accessToken),
+          authApi.listPairingInvitations(currentSession.accessToken),
+        ]);
+
+        if (protectedLoadRequestRef.current !== requestId) {
+          return;
+        }
+
+        setInvitations(invitationResponse);
+        setProtectedError(null);
+
+        await syncSessionState({
+          user: currentSession.user,
+          session: currentSession.session,
+          pairing: pairingResponse.pairing,
+        });
+
+        if (!pairingResponse.pairing) {
+          setSharingState(null);
+          return;
+        }
+
+        try {
+          const nextSharingState = await authApi.getSharingState(
+            currentSession.accessToken,
+          );
+
+          if (protectedLoadRequestRef.current !== requestId) {
+            return;
+          }
+
+          setSharingState(nextSharingState);
+        } catch (error) {
+          if (protectedLoadRequestRef.current !== requestId) {
+            return;
+          }
+
+          const message = getErrorMessage(
+            error,
+            'Unable to load sharing state right now.',
+          );
+
+          if (message === 'Complete pairing before managing sharing.') {
+            setSharingState(null);
+            setProtectedError(null);
+            return;
+          }
+
+          throw error;
+        }
+      } catch (error) {
+        if (protectedLoadRequestRef.current !== requestId) {
+          return;
+        }
+
+        const message = await handleProtectedAuthError(
+          error,
+          'Unable to load pairing and sharing right now.',
+        );
+
+        if (message) {
+          setProtectedError(message);
+        }
+      } finally {
+        if (protectedLoadRequestRef.current === requestId) {
+          setIsLoadingProtectedState(false);
+        }
+      }
+    },
+    [authApi, handleProtectedAuthError, syncSessionState],
   );
 
   const validateSession = useCallback(
@@ -111,20 +298,14 @@ function AppContent() {
       setIsValidatingSession(true);
       try {
         const me = await authApi.me(currentSession.accessToken);
-        const nextSession: AuthSuccessResponse = {
-          ...currentSession,
-          ...me,
-        };
-        await saveStoredSession(nextSession);
-        setSession(nextSession);
-        setProtectedMessage(null);
+        await syncSessionState(me);
       } catch {
         await resetToAuth('Your session expired. Please sign in again.');
       } finally {
         setIsValidatingSession(false);
       }
     },
-    [authApi, resetToAuth],
+    [authApi, resetToAuth, syncSessionState],
   );
 
   useEffect(() => {
@@ -184,6 +365,16 @@ function AppContent() {
     validateSession(currentSession).catch(() => undefined);
   }, [activeTab, session?.session.id, validateSession]);
 
+  useEffect(() => {
+    const currentSession = activeSessionRef.current;
+
+    if (!currentSession) {
+      return;
+    }
+
+    loadProtectedState(currentSession).catch(() => undefined);
+  }, [activeTab, loadProtectedState, session?.pairing?.id, session?.session.id]);
+
   const submitAuth = useCallback(async () => {
     const normalizedEmail = authForm.email.trim().toLowerCase();
     const password = authForm.password.trim();
@@ -211,56 +402,172 @@ function AppContent() {
       await applyAuthenticatedSession(nextSession);
       setAuthForm(initialFormState);
     } catch (error) {
-      setAuthError(
-        error instanceof Error ? error.message : 'Unable to continue right now.',
-      );
+      setAuthError(getErrorMessage(error, 'Unable to continue right now.'));
     } finally {
       setIsSubmitting(false);
     }
   }, [applyAuthenticatedSession, authApi, authForm, authMode]);
 
+  const submitInvitation = useCallback(async () => {
+    const currentSession = activeSessionRef.current;
+    const normalizedEmail = inviteeEmail.trim().toLowerCase();
+
+    if (!currentSession) {
+      return;
+    }
+
+    if (!normalizedEmail) {
+      setProtectedError('Enter your partner’s email address.');
+      return;
+    }
+
+    setIsSubmittingInvite(true);
+    setProtectedError(null);
+    setProtectedMessage(null);
+
+    try {
+      await authApi.createPairingInvitation(
+        currentSession.accessToken,
+        normalizedEmail,
+      );
+      setInviteeEmail('');
+      await loadProtectedState(currentSession);
+      setProtectedMessage('Invitation sent. Waiting for your partner to accept.');
+    } catch (error) {
+      const message = await handleProtectedAuthError(
+        error,
+        'Unable to send the invitation right now.',
+      );
+
+      if (message) {
+        setProtectedError(message);
+      }
+    } finally {
+      setIsSubmittingInvite(false);
+    }
+  }, [authApi, handleProtectedAuthError, inviteeEmail, loadProtectedState]);
+
+  const acceptInvitation = useCallback(
+    async (invitationId: string) => {
+      const currentSession = activeSessionRef.current;
+
+      if (!currentSession) {
+        return;
+      }
+
+      setActiveInvitationId(invitationId);
+      setProtectedError(null);
+      setProtectedMessage(null);
+
+      try {
+        const response = await authApi.acceptPairingInvitation(
+          currentSession.accessToken,
+          invitationId,
+        );
+
+        await syncSessionState({
+          user: currentSession.user,
+          session: currentSession.session,
+          pairing: response.pairing,
+        });
+        await loadProtectedState(activeSessionRef.current ?? currentSession);
+        setProtectedMessage(
+          `You are now paired with ${response.pairing.partner.email}. Sharing stays off until someone enables it.`,
+        );
+      } catch (error) {
+        const message = await handleProtectedAuthError(
+          error,
+          'Unable to accept the invitation right now.',
+        );
+
+        if (message) {
+          setProtectedError(message);
+        }
+      } finally {
+        setActiveInvitationId(null);
+      }
+    },
+    [authApi, handleProtectedAuthError, loadProtectedState, syncSessionState],
+  );
+
+  const runSharingAction = useCallback(
+    async (action: SharingAction) => {
+      const currentSession = activeSessionRef.current;
+
+      if (!currentSession) {
+        return;
+      }
+
+      setActiveSharingAction(action);
+      setProtectedError(null);
+      setProtectedMessage(null);
+
+      try {
+        const response =
+          action === 'enable'
+            ? await authApi.enableSharing(currentSession.accessToken)
+            : action === 'pause'
+              ? await authApi.pauseSharing(currentSession.accessToken)
+              : await authApi.revokeSharing(currentSession.accessToken);
+
+        setSharingState(response);
+        await syncSessionState({
+          user: currentSession.user,
+          session: currentSession.session,
+          pairing: response.pairing,
+        });
+        setProtectedMessage(getSharingSuccessMessage(action));
+      } catch (error) {
+        const message = await handleProtectedAuthError(
+          error,
+          'Unable to update sharing right now.',
+        );
+
+        if (message) {
+          setProtectedError(message);
+        }
+      } finally {
+        setActiveSharingAction(null);
+      }
+    },
+    [authApi, handleProtectedAuthError, syncSessionState],
+  );
+
   const logout = useCallback(async () => {
-    if (!session) {
+    const currentSession = activeSessionRef.current;
+
+    if (!currentSession) {
       return;
     }
 
     try {
-      await authApi.logout(session.accessToken);
+      await authApi.logout(currentSession.accessToken);
     } catch {
-      // If the session is already invalidated server-side, local cleanup is enough.
+      // Local cleanup is enough if the server session was already invalid.
     }
 
     await resetToAuth();
-  }, [authApi, resetToAuth, session]);
+  }, [authApi, resetToAuth]);
 
-  const tabContent = useMemo(() => {
-    switch (activeTab) {
-      case 'home':
-        return {
-          title: 'Authenticated home',
-          body:
-            'You are signed in on this device. Pair with your partner before sharing, latest location, and 7-day history become available.',
-        };
-      case 'sharing':
-        return {
-          title: 'Sharing controls locked',
-          body:
-            'Please complete pairing first. Sharing controls stay blocked until you have an active partner.',
-        };
-      case 'latest':
-        return {
-          title: 'Latest location unavailable',
-          body:
-            'Please complete pairing first. Latest partner location is protected and cannot render before pairing.',
-        };
-      case 'history':
-        return {
-          title: '7-day history unavailable',
-          body:
-            'Please complete pairing first. Location history remains hidden until you have an active partner.',
-        };
+  const refreshProtectedSurface = useCallback(async () => {
+    const currentSession = activeSessionRef.current;
+
+    if (!currentSession) {
+      return;
     }
-  }, [activeTab]);
+
+    setProtectedError(null);
+    setProtectedMessage(null);
+    await validateSession(currentSession);
+    if (activeSessionRef.current) {
+      await loadProtectedState(activeSessionRef.current);
+      setProtectedMessage('Protected state refreshed.');
+    }
+  }, [loadProtectedState, validateSession]);
+
+  const activePairing = session?.pairing ?? null;
+  const activeSharing = sharingState?.self.status ?? 'disabled';
+  const partnerSharing = sharingState?.partner.status ?? 'disabled';
 
   return (
     <ScrollView
@@ -288,24 +595,9 @@ function AppContent() {
             <Text style={[styles.body, bodyStyle]}>
               Signed in as {session.user.email} on {session.session.deviceLabel}.
             </Text>
-
-            <View style={[styles.surfaceCard, surfaceStyle]} testID="protected-surface">
-              <Text style={[styles.surfaceTitle, titleStyle]}>{tabContent.title}</Text>
-              <Text style={[styles.body, bodyStyle]}>{tabContent.body}</Text>
-              <Text style={[styles.metaText, bodyStyle]}>
-                Current device session: {session.session.platform} · {session.session.deviceId}
-              </Text>
-              <Text style={[styles.metaText, bodyStyle]}>
-                Pairing status: not paired yet
-              </Text>
-            </View>
-
-            {protectedMessage ? (
-              <Text style={styles.successText}>{protectedMessage}</Text>
-            ) : null}
-            {isValidatingSession ? (
-              <Text style={styles.metaText}>Validating session…</Text>
-            ) : null}
+            <Text style={[styles.metaText, bodyStyle]} testID="session-device-text">
+              Current device session: {session.session.platform} · {session.session.deviceId}
+            </Text>
 
             <View style={styles.tabRow}>
               {renderTabButton('home', 'Home', activeTab, setActiveTab)}
@@ -314,18 +606,52 @@ function AppContent() {
               {renderTabButton('history', 'History', activeTab, setActiveTab)}
             </View>
 
+            {protectedMessage ? (
+              <Text style={styles.successText} testID="protected-message">
+                {protectedMessage}
+              </Text>
+            ) : null}
+            {protectedError ? (
+              <Text style={styles.errorText} testID="protected-error">
+                {protectedError}
+              </Text>
+            ) : null}
+            {isValidatingSession ? (
+              <Text style={styles.metaText}>Validating session…</Text>
+            ) : null}
+
+            {renderProtectedSurface({
+              activeInvitationId,
+              activePairing,
+              activeSharingAction,
+              activeSharingStatus: activeSharing,
+              activeTab,
+              bodyStyle,
+              inviteeEmail,
+              invitations,
+              isLoadingProtectedState,
+              isSubmittingInvite,
+              onAcceptInvitation: acceptInvitation,
+              onChangeInviteeEmail: setInviteeEmail,
+              onRunSharingAction: runSharingAction,
+              partnerSharing,
+              sharingState,
+              submitInvitation,
+              surfaceStyle,
+              titleStyle,
+            })}
+
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                setProtectedMessage('Protected route checked successfully.');
-                validateSession(session).catch(() => undefined);
+                refreshProtectedSurface().catch(() => undefined);
               }}
               testID="protected-check-button"
               style={({ pressed }) => [
                 styles.secondaryButton,
                 pressed && styles.buttonPressed,
               ]}>
-              <Text style={styles.secondaryButtonText}>Check protected session</Text>
+              <Text style={styles.secondaryButtonText}>Refresh protected state</Text>
             </Pressable>
 
             <Pressable
@@ -449,6 +775,376 @@ function AppContent() {
   );
 }
 
+function renderProtectedSurface({
+  activeInvitationId,
+  activePairing,
+  activeSharingAction,
+  activeSharingStatus,
+  activeTab,
+  bodyStyle,
+  inviteeEmail,
+  invitations,
+  isLoadingProtectedState,
+  isSubmittingInvite,
+  onAcceptInvitation,
+  onChangeInviteeEmail,
+  onRunSharingAction,
+  partnerSharing,
+  sharingState,
+  submitInvitation,
+  surfaceStyle,
+  titleStyle,
+}: ProtectedSurfaceProps) {
+  if (activeTab === 'home') {
+    return (
+      <View style={[styles.surfaceCard, surfaceStyle]} testID="home-surface">
+        <Text style={[styles.surfaceTitle, titleStyle]}>Pairing home</Text>
+        <Text style={[styles.body, bodyStyle]} testID="pairing-status-text">
+          {activePairing
+            ? `Current partner: ${activePairing.partner.email}`
+            : 'You do not have an active partner yet.'}
+        </Text>
+        {isLoadingProtectedState ? (
+          <Text style={[styles.metaText, bodyStyle]}>Refreshing pairing and sharing…</Text>
+        ) : null}
+
+        {activePairing ? (
+          <>
+            <Text style={[styles.metaText, bodyStyle]} testID="pairing-created-at">
+              Paired since {formatTimestamp(activePairing.createdAt)}.
+            </Text>
+            {renderStatusPanel('You', activeSharingStatus, bodyStyle, 'self-sharing-status')}
+            {renderStatusPanel(
+              activePairing.partner.email,
+              partnerSharing,
+              bodyStyle,
+              'partner-sharing-status',
+            )}
+            <Text style={[styles.body, bodyStyle]} testID="home-visibility-note">
+              {getVisibilityNote(activeSharingStatus, partnerSharing)}
+            </Text>
+            <Text style={[styles.helperText, bodyStyle]}>
+              Pairing unlocks sharing controls, but it never starts sharing automatically.
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={[styles.helperText, bodyStyle]}>
+              Send an invitation or accept one to unlock your partner, sharing, latest location,
+              and 7-day history surfaces.
+            </Text>
+            <TextInput
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              onChangeText={onChangeInviteeEmail}
+              placeholder="Partner email"
+              placeholderTextColor="#94a3b8"
+              style={[styles.input, styles.inviteInput]}
+              testID="invitee-email-input"
+              value={inviteeEmail}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={isSubmittingInvite}
+              onPress={submitInvitation}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isSubmittingInvite && styles.buttonDisabled,
+                pressed && styles.buttonPressed,
+              ]}
+              testID="send-invitation-button">
+              <Text style={styles.primaryButtonText}>
+                {isSubmittingInvite ? 'Sending invitation…' : 'Send invitation'}
+              </Text>
+            </Pressable>
+
+            {renderInvitationSection({
+              acceptInvitation: onAcceptInvitation,
+              activeInvitationId,
+              bodyStyle,
+              invitations: invitations.incoming,
+              sectionTitle: 'Incoming invitations',
+              testID: 'incoming-invitations-list',
+              titleStyle,
+              type: 'incoming',
+            })}
+            {renderInvitationSection({
+              acceptInvitation: onAcceptInvitation,
+              activeInvitationId,
+              bodyStyle,
+              invitations: invitations.outgoing,
+              sectionTitle: 'Outgoing invitations',
+              testID: 'outgoing-invitations-list',
+              titleStyle,
+              type: 'outgoing',
+            })}
+          </>
+        )}
+      </View>
+    );
+  }
+
+  if (activeTab === 'sharing') {
+    if (!activePairing) {
+      return renderGateSurface({
+        body:
+          'Complete pairing first. Sharing controls stay locked until you have one active partner.',
+        bodyStyle,
+        surfaceStyle,
+        testID: 'sharing-surface',
+        title: 'Sharing controls locked',
+        titleStyle,
+      });
+    }
+
+    return (
+      <View style={[styles.surfaceCard, surfaceStyle]} testID="sharing-surface">
+        <Text style={[styles.surfaceTitle, titleStyle]}>Sharing controls</Text>
+        <Text style={[styles.body, bodyStyle]}>
+          Partner: {activePairing.partner.email}
+        </Text>
+        <Text style={[styles.helperText, bodyStyle]} testID="sharing-guidance-text">
+          Only your own actions change your outward sharing status. Your partner keeps their
+          own setting.
+        </Text>
+
+        {renderStatusPanel('You', activeSharingStatus, bodyStyle, 'self-sharing-status')}
+        {renderStatusPanel(
+          activePairing.partner.email,
+          partnerSharing,
+          bodyStyle,
+          'partner-sharing-status',
+        )}
+
+        <Text style={[styles.body, bodyStyle]} testID="sharing-cta-text">
+          {getSharingCta(activeSharingStatus)}
+        </Text>
+
+        {activeSharingStatus !== 'enabled' ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={activeSharingAction !== null}
+            onPress={() => {
+              onRunSharingAction('enable');
+            }}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              activeSharingAction !== null && styles.buttonDisabled,
+              pressed && styles.buttonPressed,
+            ]}
+            testID="enable-sharing-button">
+            <Text style={styles.primaryButtonText}>
+              {activeSharingAction === 'enable'
+                ? 'Updating…'
+                : activeSharingStatus === 'revoked'
+                  ? 'Enable sharing again'
+                  : activeSharingStatus === 'paused'
+                    ? 'Resume sharing'
+                    : 'Enable sharing'}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {activeSharingStatus === 'enabled' ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={activeSharingAction !== null}
+            onPress={() => {
+              onRunSharingAction('pause');
+            }}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              activeSharingAction !== null && styles.buttonDisabled,
+              pressed && styles.buttonPressed,
+            ]}
+            testID="pause-sharing-button">
+            <Text style={styles.secondaryButtonText}>
+              {activeSharingAction === 'pause' ? 'Updating…' : 'Pause sharing'}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {activeSharingStatus === 'enabled' || activeSharingStatus === 'paused' ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={activeSharingAction !== null}
+            onPress={() => {
+              onRunSharingAction('revoke');
+            }}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              styles.warningButton,
+              activeSharingAction !== null && styles.buttonDisabled,
+              pressed && styles.buttonPressed,
+            ]}
+            testID="revoke-sharing-button">
+            <Text style={styles.warningButtonText}>
+              {activeSharingAction === 'revoke' ? 'Updating…' : 'Revoke sharing'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (!activePairing) {
+    return renderGateSurface({
+      body:
+        activeTab === 'latest'
+          ? 'Please complete pairing first. Latest partner location is protected and cannot render before pairing.'
+          : 'Please complete pairing first. Location history remains hidden until you have an active partner.',
+      bodyStyle,
+      surfaceStyle,
+      testID: activeTab === 'latest' ? 'latest-surface' : 'history-surface',
+      title:
+        activeTab === 'latest'
+          ? 'Latest location unavailable'
+          : '7-day history unavailable',
+      titleStyle,
+    });
+  }
+
+  const visibilityCopy = getPartnerVisibilityCopy(
+    activeTab === 'latest' ? 'latest' : 'history',
+    partnerSharing,
+    activePairing.partner.email,
+  );
+
+  return (
+    <View
+      style={[styles.surfaceCard, surfaceStyle]}
+      testID={activeTab === 'latest' ? 'latest-surface' : 'history-surface'}>
+      <Text style={[styles.surfaceTitle, titleStyle]}>
+        {activeTab === 'latest' ? 'Latest partner location' : '7-day partner history'}
+      </Text>
+      <Text
+        style={[styles.body, bodyStyle]}
+        testID={activeTab === 'latest' ? 'latest-visibility-text' : 'history-visibility-text'}>
+        {visibilityCopy}
+      </Text>
+      <Text style={[styles.helperText, bodyStyle]}>
+        {partnerSharing === 'enabled'
+          ? 'This surface is ready, but location data will only appear after your partner uploads a sample.'
+          : 'Pairing remains active, but visibility stays closed until your partner explicitly shares with you.'}
+      </Text>
+      {sharingState ? (
+        <Text style={[styles.metaText, bodyStyle]}>
+          Partner sharing updated at {formatTimestamp(sharingState.partner.updatedAt)}.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function renderInvitationSection({
+  acceptInvitation,
+  activeInvitationId,
+  bodyStyle,
+  invitations,
+  sectionTitle,
+  testID,
+  titleStyle,
+  type,
+}: {
+  acceptInvitation: (invitationId: string) => void;
+  activeInvitationId: string | null;
+  bodyStyle: StyleProp<TextStyle>;
+  invitations: PairingInvitationSummary[];
+  sectionTitle: string;
+  testID: string;
+  titleStyle: StyleProp<TextStyle>;
+  type: 'incoming' | 'outgoing';
+}) {
+  return (
+    <View style={styles.section} testID={testID}>
+      <Text style={[styles.sectionTitle, titleStyle]}>{sectionTitle}</Text>
+      {invitations.length === 0 ? (
+        <Text style={[styles.helperText, bodyStyle]}>
+          {type === 'incoming'
+            ? 'No incoming invitations yet.'
+            : 'No outgoing invitations yet.'}
+        </Text>
+      ) : (
+        invitations.map((invitation) => (
+          <View key={invitation.id} style={styles.invitationCard}>
+            <Text
+              style={[styles.body, bodyStyle]}
+              testID={`${type}-invitation-email-${invitation.id}`}>
+              {type === 'incoming'
+                ? `${invitation.inviter.email} invited you.`
+                : `Waiting for ${invitation.invitee.email}.`}
+            </Text>
+            <Text
+              style={[styles.metaText, bodyStyle]}
+              testID={`${type}-invitation-status-${invitation.id}`}>
+              Status: {formatInvitationStatus(invitation.status)} · Expires {formatTimestamp(invitation.expiresAt)}
+            </Text>
+            {type === 'incoming' ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={activeInvitationId !== null}
+                onPress={() => {
+                  acceptInvitation(invitation.id);
+                }}
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  styles.invitationButton,
+                  activeInvitationId !== null && styles.buttonDisabled,
+                  pressed && styles.buttonPressed,
+                ]}
+                testID={`accept-invitation-${invitation.id}`}>
+                <Text style={styles.secondaryButtonText}>
+                  {activeInvitationId === invitation.id ? 'Accepting…' : 'Accept invitation'}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ))
+      )}
+    </View>
+  );
+}
+
+function renderStatusPanel(
+  label: string,
+  status: SharingStatus,
+  bodyStyle: StyleProp<TextStyle>,
+  testID: string,
+) {
+  return (
+    <View style={styles.statusRow}>
+      <Text style={[styles.body, bodyStyle]}>{label}</Text>
+      <View style={[styles.statusBadge, getStatusBadgeStyle(status)]} testID={testID}>
+        <Text style={styles.statusBadgeText}>{formatSharingStatus(status)}</Text>
+      </View>
+    </View>
+  );
+}
+
+function renderGateSurface({
+  body,
+  bodyStyle,
+  surfaceStyle,
+  testID,
+  title,
+  titleStyle,
+}: {
+  body: string;
+  bodyStyle: StyleProp<TextStyle>;
+  surfaceStyle: StyleProp<ViewStyle>;
+  testID: string;
+  title: string;
+  titleStyle: StyleProp<TextStyle>;
+}) {
+  return (
+    <View style={[styles.surfaceCard, surfaceStyle]} testID={testID}>
+      <Text style={[styles.surfaceTitle, titleStyle]}>{title}</Text>
+      <Text style={[styles.body, bodyStyle]}>{body}</Text>
+    </View>
+  );
+}
+
 function renderTabButton(
   tab: ProtectedTab,
   label: string,
@@ -465,15 +1161,163 @@ function renderTabButton(
         setActiveTab(tab);
       }}
       testID={`protected-tab-${tab}`}
-      style={[
-        styles.tabButton,
-        isActive && styles.tabButtonActive,
-      ]}>
+      style={[styles.tabButton, isActive && styles.tabButtonActive]}>
       <Text style={[styles.tabButtonText, isActive && styles.tabButtonTextActive]}>
         {label}
       </Text>
     </Pressable>
   );
+}
+
+function isSamePairing(
+  previousPairing: ActivePairingSummary | null,
+  nextPairing: ActivePairingSummary | null,
+) {
+  return previousPairing?.id === nextPairing?.id;
+}
+
+function getErrorMessage(error: unknown, fallbackMessage: string) {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  return fallbackMessage;
+}
+
+function getSharingSuccessMessage(action: SharingAction) {
+  if (action === 'enable') {
+    return 'Your sharing is now enabled. Your partner can see future location updates from you.';
+  }
+
+  if (action === 'pause') {
+    return 'Your sharing is paused. Pairing stays active, but new visibility is closed immediately.';
+  }
+
+  return 'Your sharing is revoked. It will stay off until you explicitly enable it again.';
+}
+
+function getSharingCta(status: SharingStatus) {
+  if (status === 'enabled') {
+    return 'You are actively sharing outwardly. Only your partner’s own setting determines whether you can see them back.';
+  }
+
+  if (status === 'paused') {
+    return 'Sharing is paused. Your partner stops seeing new location updates from you, but the pairing remains intact.';
+  }
+
+  if (status === 'revoked') {
+    return 'Sharing has been revoked. It will not come back automatically after app restarts or tab changes.';
+  }
+
+  return 'Sharing is off by default after pairing. Turn it on only when you want to share outwardly.';
+}
+
+function getVisibilityNote(selfStatus: SharingStatus, partnerStatus: SharingStatus) {
+  if (selfStatus === 'enabled' && partnerStatus !== 'enabled') {
+    return 'You are sharing outwardly, but your partner has not given you the same visibility yet.';
+  }
+
+  if (selfStatus !== 'enabled' && partnerStatus === 'enabled') {
+    return 'Your partner is sharing with you, but your own sharing is still off.';
+  }
+
+  if (selfStatus === 'enabled' && partnerStatus === 'enabled') {
+    return 'Both of you have enabled sharing.';
+  }
+
+  if (partnerStatus === 'paused') {
+    return 'Your partner paused sharing, so your visibility into them is immediately restricted.';
+  }
+
+  if (partnerStatus === 'revoked') {
+    return 'Your partner revoked sharing, so visibility stays closed until they explicitly enable it again.';
+  }
+
+  return 'Pairing is active, but visibility remains closed until someone explicitly enables sharing.';
+}
+
+function getPartnerVisibilityCopy(
+  surface: 'latest' | 'history',
+  partnerStatus: SharingStatus,
+  partnerEmail: string,
+) {
+  const subject = surface === 'latest' ? 'latest location' : '7-day history';
+
+  if (partnerStatus === 'enabled') {
+    return `${partnerEmail} has enabled sharing. ${surface === 'latest' ? 'Their latest location' : 'Their 7-day history'} will appear here once data is uploaded.`;
+  }
+
+  if (partnerStatus === 'paused') {
+    return `${partnerEmail} paused sharing. Their ${subject} is unavailable right now.`;
+  }
+
+  if (partnerStatus === 'revoked') {
+    return `${partnerEmail} revoked sharing. Their ${subject} remains hidden until they enable sharing again.`;
+  }
+
+  return `${partnerEmail} has not enabled sharing yet. Their ${subject} stays hidden even though you are already paired.`;
+}
+
+function formatSharingStatus(status: SharingStatus) {
+  if (status === 'enabled') {
+    return 'On';
+  }
+
+  if (status === 'paused') {
+    return 'Paused';
+  }
+
+  if (status === 'revoked') {
+    return 'Revoked';
+  }
+
+  return 'Off';
+}
+
+function formatInvitationStatus(status: PairingInvitationSummary['status']) {
+  if (status === 'pending') {
+    return 'Pending';
+  }
+
+  if (status === 'accepted') {
+    return 'Accepted';
+  }
+
+  if (status === 'declined') {
+    return 'Declined';
+  }
+
+  if (status === 'expired') {
+    return 'Expired';
+  }
+
+  return 'Invalid';
+}
+
+function formatTimestamp(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleString();
+}
+
+function getStatusBadgeStyle(status: SharingStatus) {
+  if (status === 'enabled') {
+    return styles.statusBadgeEnabled;
+  }
+
+  if (status === 'paused') {
+    return styles.statusBadgePaused;
+  }
+
+  if (status === 'revoked') {
+    return styles.statusBadgeRevoked;
+  }
+
+  return styles.statusBadgeDisabled;
 }
 
 const styles = StyleSheet.create({
@@ -563,10 +1407,16 @@ const styles = StyleSheet.create({
   input: {
     borderRadius: 16,
     borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
     paddingHorizontal: 16,
     paddingVertical: 14,
     fontSize: 16,
     marginBottom: 12,
+    color: '#0f172a',
+  },
+  inviteInput: {
+    marginTop: 16,
   },
   fieldLight: {
     backgroundColor: '#f8fafc',
@@ -597,6 +1447,9 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     marginTop: 12,
   },
+  warningButton: {
+    borderColor: '#dc2626',
+  },
   dangerButton: {
     backgroundColor: '#dc2626',
   },
@@ -610,6 +1463,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
+  warningButtonText: {
+    color: '#dc2626',
+    fontSize: 16,
+    fontWeight: '700',
+  },
   buttonPressed: {
     opacity: 0.85,
   },
@@ -620,7 +1478,7 @@ const styles = StyleSheet.create({
     color: '#dc2626',
     fontSize: 14,
     fontWeight: '600',
-    marginBottom: 8,
+    marginTop: 12,
   },
   successText: {
     color: '#15803d',
@@ -649,6 +1507,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#64748b',
   },
+  helperText: {
+    marginTop: 12,
+    fontSize: 14,
+    lineHeight: 22,
+    color: '#475569',
+  },
   tabRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -672,6 +1536,59 @@ const styles = StyleSheet.create({
   },
   tabButtonTextActive: {
     color: '#1d4ed8',
+  },
+  section: {
+    marginTop: 20,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    marginBottom: 10,
+  },
+  invitationCard: {
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.6)',
+    padding: 14,
+    marginTop: 10,
+  },
+  invitationButton: {
+    marginTop: 14,
+    paddingVertical: 12,
+  },
+  statusRow: {
+    marginTop: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  statusBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  statusBadgeEnabled: {
+    backgroundColor: '#dcfce7',
+  },
+  statusBadgeDisabled: {
+    backgroundColor: '#e2e8f0',
+  },
+  statusBadgePaused: {
+    backgroundColor: '#fef3c7',
+  },
+  statusBadgeRevoked: {
+    backgroundColor: '#fee2e2',
+  },
+  statusBadgeText: {
+    color: '#0f172a',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
 });
 

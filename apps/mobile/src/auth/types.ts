@@ -1,32 +1,30 @@
-export type AuthPlatform = 'ios' | 'android';
+import type {
+  AcceptPairingInvitationResponse,
+  ActivePairingSummary,
+  AuthCredentialsRequest,
+  AuthPlatform,
+  AuthSessionState,
+  AuthSuccessResponse,
+  CreatePairingInvitationResponse,
+  PairingActiveResponse,
+  PairingInvitationListResponse,
+  PairingInvitationSummary,
+  SharingStateResponse,
+  SharingStatus,
+} from '@baby/shared';
 
-export type AuthenticatedUser = {
-  id: string;
-  email: string;
+export type {
+  AcceptPairingInvitationResponse,
+  ActivePairingSummary,
+  AuthPlatform,
+  AuthSessionState,
+  AuthSuccessResponse,
+  CreatePairingInvitationResponse,
+  PairingActiveResponse,
+  PairingInvitationListResponse,
+  PairingInvitationSummary,
+  SharingStateResponse,
+  SharingStatus,
 };
 
-export type AuthenticatedSession = {
-  id: string;
-  deviceId: string;
-  platform: AuthPlatform;
-  deviceLabel: string;
-};
-
-export type AuthSessionState = {
-  user: AuthenticatedUser;
-  session: AuthenticatedSession;
-  pairing: null;
-};
-
-export type AuthSuccessResponse = AuthSessionState & {
-  accessToken: string;
-  refreshToken: string;
-};
-
-export type AuthCredentialsInput = {
-  email: string;
-  password: string;
-  deviceId: string;
-  platform: AuthPlatform;
-  deviceLabel: string;
-};
+export type AuthCredentialsInput = AuthCredentialsRequest;

@@ -1,7 +1,13 @@
 import type {
+  AcceptPairingInvitationResponse,
   AuthCredentialsInput,
   AuthSessionState,
   AuthSuccessResponse,
+  CreatePairingInvitationResponse,
+  PairingActiveResponse,
+  PairingInvitationListResponse,
+  PairingInvitationSummary,
+  SharingStateResponse,
 } from './types';
 import { Platform } from 'react-native';
 
@@ -84,6 +90,85 @@ export function createAuthApi(options: {
     },
     logout(accessToken: string) {
       return request<void>('/auth/logout', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    listPairingInvitations(accessToken: string) {
+      return request<PairingInvitationListResponse>('/pairing/invitations', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    createPairingInvitation(accessToken: string, inviteeEmail: string) {
+      return request<CreatePairingInvitationResponse>('/pairing/invitations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ inviteeEmail }),
+      });
+    },
+    acceptPairingInvitation(accessToken: string, invitationId: string) {
+      return request<AcceptPairingInvitationResponse>(
+        `/pairing/invitations/${invitationId}/accept`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        },
+      );
+    },
+    getPairingInvitation(accessToken: string, invitationId: string) {
+      return request<{ invitation: PairingInvitationSummary }>(
+        `/pairing/invitations/${invitationId}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        },
+      );
+    },
+    getActivePairing(accessToken: string) {
+      return request<PairingActiveResponse>('/pairing/active', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    getSharingState(accessToken: string) {
+      return request<SharingStateResponse>('/sharing/state', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    enableSharing(accessToken: string) {
+      return request<SharingStateResponse>('/sharing/enable', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    pauseSharing(accessToken: string) {
+      return request<SharingStateResponse>('/sharing/pause', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    revokeSharing(accessToken: string) {
+      return request<SharingStateResponse>('/sharing/revoke', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
