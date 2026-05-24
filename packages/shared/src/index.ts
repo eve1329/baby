@@ -20,3 +20,5 @@ export type HealthResponse = {
   status: 'ok';
   service: 'api';
 };
+
+export * from './auth.js';
