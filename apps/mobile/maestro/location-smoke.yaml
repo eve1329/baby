@@ -1,0 +1,45 @@
+appId: com.baby.mobile
+clearState: true
+---
+- launchApp
+- tapOn:
+    text: Login
+    optional: true
+- tapOn:
+    text: Email address
+    optional: true
+- inputText:
+    text: ${VIEWER_EMAIL}
+    optional: true
+- tapOn:
+    point: 50%,60%
+    optional: true
+- inputText:
+    text: ${VIEWER_PASSWORD}
+    optional: true
+- hideKeyboard:
+    optional: true
+- tapOn:
+    text: Log in
+    optional: true
+- assertVisible:
+    id: protected-tab-latest
+- tapOn:
+    id: protected-tab-latest
+- assertVisible:
+    id: latest-location-card
+- assertVisible:
+    id: latest-location-coordinates
+- assertVisible:
+    id: latest-location-updated-at
+- tapOn:
+    id: protected-tab-history
+- assertVisible:
+    id: history-list
+- tapOn:
+    id: protected-tab-sharing
+- swipe:
+    start: 50%, 80%
+    end: 50%, 20%
+- assertVisible: Validation location injection
+- assertVisible: Live sync connected

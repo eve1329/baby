@@ -160,6 +160,18 @@ export class AuthService {
           PRIMARY KEY (pairing_id, user_id)
         );
 
+        CREATE TABLE IF NOT EXISTS location_points (
+          id UUID PRIMARY KEY,
+          pairing_id UUID NOT NULL REFERENCES pairings(id) ON DELETE CASCADE,
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          latitude DOUBLE PRECISION NOT NULL,
+          longitude DOUBLE PRECISION NOT NULL,
+          accuracy_meters DOUBLE PRECISION,
+          source TEXT NOT NULL CHECK (source IN ('device', 'debug')),
+          captured_at TIMESTAMPTZ NOT NULL,
+          received_at TIMESTAMPTZ NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_devices_user_id ON devices(user_id);
         CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
         CREATE INDEX IF NOT EXISTS idx_sessions_device_id ON sessions(device_id);
@@ -169,6 +181,8 @@ export class AuthService {
           ON pairing_invitations(invitee_user_id);
         CREATE INDEX IF NOT EXISTS idx_pairing_invitations_status
           ON pairing_invitations(status);
+        CREATE INDEX IF NOT EXISTS idx_location_points_pairing_user_captured
+          ON location_points(pairing_id, user_id, captured_at DESC, received_at DESC);
       `);
     });
   }

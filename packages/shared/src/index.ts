@@ -22,5 +22,6 @@ export type HealthResponse = {
 };
 
 export * from './auth.js';
+export * from './location.js';
 export * from './pairing.js';
 export * from './sharing.js';

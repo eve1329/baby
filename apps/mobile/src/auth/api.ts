@@ -3,11 +3,15 @@ import type {
   AuthCredentialsInput,
   AuthSessionState,
   AuthSuccessResponse,
+  PartnerLatestLocationResponse,
+  PartnerLocationHistoryResponse,
   CreatePairingInvitationResponse,
   PairingActiveResponse,
   PairingInvitationListResponse,
   PairingInvitationSummary,
   SharingStateResponse,
+  UploadLocationSampleRequest,
+  UploadLocationSampleResponse,
 } from './types';
 import { Platform } from 'react-native';
 
@@ -170,6 +174,34 @@ export function createAuthApi(options: {
     revokeSharing(accessToken: string) {
       return request<SharingStateResponse>('/sharing/revoke', {
         method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    uploadLocationSample(
+      accessToken: string,
+      payload: UploadLocationSampleRequest,
+    ) {
+      return request<UploadLocationSampleResponse>('/location/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+    },
+    getLatestPartnerLocation(accessToken: string) {
+      return request<PartnerLatestLocationResponse>('/location/latest', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    getPartnerLocationHistory(accessToken: string) {
+      return request<PartnerLocationHistoryResponse>('/location/history', {
+        method: 'GET',
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },

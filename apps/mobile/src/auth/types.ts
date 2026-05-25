@@ -6,11 +6,17 @@ import type {
   AuthSessionState,
   AuthSuccessResponse,
   CreatePairingInvitationResponse,
+  LocationPointSummary,
+  LocationStreamEvent,
+  PartnerLatestLocationResponse,
+  PartnerLocationHistoryResponse,
   PairingActiveResponse,
   PairingInvitationListResponse,
   PairingInvitationSummary,
   SharingStateResponse,
   SharingStatus,
+  UploadLocationSampleRequest,
+  UploadLocationSampleResponse,
 } from '@baby/shared';
 
 export type {
@@ -20,11 +26,17 @@ export type {
   AuthSessionState,
   AuthSuccessResponse,
   CreatePairingInvitationResponse,
+  LocationPointSummary,
+  LocationStreamEvent,
+  PartnerLatestLocationResponse,
+  PartnerLocationHistoryResponse,
   PairingActiveResponse,
   PairingInvitationListResponse,
   PairingInvitationSummary,
   SharingStateResponse,
   SharingStatus,
+  UploadLocationSampleRequest,
+  UploadLocationSampleResponse,
 };
 
 export type AuthCredentialsInput = AuthCredentialsRequest;

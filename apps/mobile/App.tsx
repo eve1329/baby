@@ -27,11 +27,15 @@ import type {
   ActivePairingSummary,
   AuthSessionState,
   AuthSuccessResponse,
+  LocationPointSummary,
+  PartnerLatestLocationResponse,
+  PartnerLocationHistoryResponse,
   PairingInvitationListResponse,
   PairingInvitationSummary,
   SharingStateResponse,
   SharingStatus,
 } from './src/auth/types';
+import { useLocationSharing } from './src/location/useLocationSharing';
 
 type AuthMode = 'login' | 'register';
 type ProtectedTab = 'home' | 'sharing' | 'latest' | 'history';
@@ -49,15 +53,33 @@ type ProtectedSurfaceProps = {
   activeSharingStatus: SharingStatus;
   activeTab: ProtectedTab;
   bodyStyle: StyleProp<TextStyle>;
+  debugAccuracy: string;
+  debugLatitude: string;
+  debugLongitude: string;
+  freshnessNow: number;
   inviteeEmail: string;
   invitations: PairingInvitationListResponse;
+  isLoadingHistory: boolean;
+  isLoadingLatest: boolean;
   isLoadingProtectedState: boolean;
   isSubmittingInvite: boolean;
+  lastUploadedSelfLocation: LocationPointSummary | null;
+  latestLocation: PartnerLatestLocationResponse | null;
+  locationError: string | null;
+  locationHistory: PartnerLocationHistoryResponse | null;
+  locationMessage: string | null;
+  onChangeDebugAccuracy: (value: string) => void;
+  onChangeDebugLatitude: (value: string) => void;
+  onChangeDebugLongitude: (value: string) => void;
   onAcceptInvitation: (invitationId: string) => void;
   onChangeInviteeEmail: (email: string) => void;
+  onClearLocationNotice: () => void;
+  onInjectDebugLocation: () => void;
   onRunSharingAction: (action: SharingAction) => void;
   partnerSharing: SharingStatus;
+  pendingUploadCount: number;
   sharingState: SharingStateResponse | null;
+  streamStatusText: string;
   submitInvitation: () => void;
   surfaceStyle: StyleProp<ViewStyle>;
   titleStyle: StyleProp<TextStyle>;
@@ -123,6 +145,10 @@ function AppContent() {
   const [activeInvitationId, setActiveInvitationId] = useState<string | null>(null);
   const [activeSharingAction, setActiveSharingAction] =
     useState<SharingAction | null>(null);
+  const [debugLatitude, setDebugLatitude] = useState('');
+  const [debugLongitude, setDebugLongitude] = useState('');
+  const [debugAccuracy, setDebugAccuracy] = useState('');
+  const [freshnessNow, setFreshnessNow] = useState(() => Date.now());
   const activeSessionRef = useRef<AuthSuccessResponse | null>(null);
   const lastValidatedKeyRef = useRef<string | null>(null);
   const protectedLoadRequestRef = useRef(0);
@@ -130,6 +156,16 @@ function AppContent() {
   useEffect(() => {
     activeSessionRef.current = session;
   }, [session]);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      setFreshnessNow(Date.now());
+    }, 30_000);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, []);
 
   const resetProtectedState = useCallback(() => {
     setActiveTab('home');
@@ -211,6 +247,25 @@ function AppContent() {
       return message;
     },
     [resetToAuth],
+  );
+
+  const handleSharingStateSync = useCallback(
+    (nextSharingState: SharingStateResponse) => {
+      setSharingState(nextSharingState);
+
+      const currentSession = activeSessionRef.current;
+
+      if (!currentSession) {
+        return;
+      }
+
+      syncSessionState({
+        pairing: nextSharingState.pairing,
+        session: currentSession.session,
+        user: currentSession.user,
+      }).catch(() => undefined);
+    },
+    [syncSessionState],
   );
 
   const loadProtectedState = useCallback(
@@ -533,6 +588,42 @@ function AppContent() {
     [authApi, handleProtectedAuthError, syncSessionState],
   );
 
+  const {
+    clearLocationNotice,
+    injectDebugLocation,
+    isLoadingHistory,
+    isLoadingLatest,
+    lastUploadedSelfLocation,
+    latestLocation,
+    locationError,
+    locationHistory,
+    locationMessage,
+    pendingUploadCount,
+    refreshLocationState,
+    streamStatusText,
+  } = useLocationSharing({
+    api: authApi,
+    onAuthError: handleProtectedAuthError,
+    onSharingStateSync: handleSharingStateSync,
+    session,
+    sharingState,
+  });
+
+  const submitDebugLocation = useCallback(async () => {
+    const latitude = Number.parseFloat(debugLatitude);
+    const longitude = Number.parseFloat(debugLongitude);
+    const accuracy = debugAccuracy.trim()
+      ? Number.parseFloat(debugAccuracy)
+      : null;
+
+    await injectDebugLocation(latitude, longitude, accuracy);
+    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      setDebugLatitude('');
+      setDebugLongitude('');
+      setDebugAccuracy('');
+    }
+  }, [debugAccuracy, debugLatitude, debugLongitude, injectDebugLocation]);
+
   const logout = useCallback(async () => {
     const currentSession = activeSessionRef.current;
 
@@ -561,9 +652,10 @@ function AppContent() {
     await validateSession(currentSession);
     if (activeSessionRef.current) {
       await loadProtectedState(activeSessionRef.current);
+      await refreshLocationState();
       setProtectedMessage('Protected state refreshed.');
     }
-  }, [loadProtectedState, validateSession]);
+  }, [loadProtectedState, refreshLocationState, validateSession]);
 
   const activePairing = session?.pairing ?? null;
   const activeSharing = sharingState?.self.status ?? 'disabled';
@@ -627,15 +719,35 @@ function AppContent() {
               activeSharingStatus: activeSharing,
               activeTab,
               bodyStyle,
+              debugAccuracy,
+              debugLatitude,
+              debugLongitude,
+              freshnessNow,
               inviteeEmail,
               invitations,
+              isLoadingHistory,
+              isLoadingLatest,
               isLoadingProtectedState,
               isSubmittingInvite,
+              lastUploadedSelfLocation,
+              latestLocation,
+              locationError,
+              locationHistory,
+              locationMessage,
+              onChangeDebugAccuracy: setDebugAccuracy,
+              onChangeDebugLatitude: setDebugLatitude,
+              onChangeDebugLongitude: setDebugLongitude,
               onAcceptInvitation: acceptInvitation,
               onChangeInviteeEmail: setInviteeEmail,
+              onClearLocationNotice: clearLocationNotice,
+              onInjectDebugLocation: () => {
+                submitDebugLocation().catch(() => undefined);
+              },
               onRunSharingAction: runSharingAction,
               partnerSharing,
+              pendingUploadCount,
               sharingState,
+              streamStatusText,
               submitInvitation,
               surfaceStyle,
               titleStyle,
@@ -782,15 +894,33 @@ function renderProtectedSurface({
   activeSharingStatus,
   activeTab,
   bodyStyle,
+  debugAccuracy,
+  debugLatitude,
+  debugLongitude,
+  freshnessNow,
   inviteeEmail,
   invitations,
+  isLoadingHistory,
+  isLoadingLatest,
   isLoadingProtectedState,
   isSubmittingInvite,
+  lastUploadedSelfLocation,
+  latestLocation,
+  locationError,
+  locationHistory,
+  locationMessage,
+  onChangeDebugAccuracy,
+  onChangeDebugLatitude,
+  onChangeDebugLongitude,
   onAcceptInvitation,
   onChangeInviteeEmail,
+  onClearLocationNotice,
+  onInjectDebugLocation,
   onRunSharingAction,
   partnerSharing,
+  pendingUploadCount,
   sharingState,
+  streamStatusText,
   submitInvitation,
   surfaceStyle,
   titleStyle,
@@ -920,6 +1050,19 @@ function renderProtectedSurface({
         <Text style={[styles.body, bodyStyle]} testID="sharing-cta-text">
           {getSharingCta(activeSharingStatus)}
         </Text>
+        <Text style={[styles.metaText, bodyStyle]} testID="location-stream-status">
+          {streamStatusText}
+        </Text>
+        {locationMessage ? (
+          <Text style={styles.successText} testID="location-message">
+            {locationMessage}
+          </Text>
+        ) : null}
+        {locationError ? (
+          <Text style={styles.errorText} testID="location-error">
+            {locationError}
+          </Text>
+        ) : null}
 
         {activeSharingStatus !== 'enabled' ? (
           <Pressable
@@ -984,6 +1127,78 @@ function renderProtectedSurface({
             </Text>
           </Pressable>
         ) : null}
+
+        <View style={styles.section} testID="location-debug-panel">
+          <Text style={[styles.sectionTitle, titleStyle]}>
+            Validation location injection
+          </Text>
+          <Text style={[styles.helperText, bodyStyle]}>
+            Use this debug panel or simulator GPS injection to verify live uploads,
+            reconnect catch-up, and 7-day history without physical movement.
+          </Text>
+          <Text style={[styles.metaText, bodyStyle]} testID="pending-upload-text">
+            Pending uploads waiting to sync: {pendingUploadCount}
+          </Text>
+          {lastUploadedSelfLocation ? (
+            <Text style={[styles.metaText, bodyStyle]} testID="last-shared-location-text">
+              Last shared coordinate: {formatCoordinate(lastUploadedSelfLocation.latitude)},{' '}
+              {formatCoordinate(lastUploadedSelfLocation.longitude)} ·{' '}
+              {formatFreshness(lastUploadedSelfLocation.capturedAt, freshnessNow)}
+            </Text>
+          ) : null}
+          <TextInput
+            autoCapitalize="none"
+            keyboardType="decimal-pad"
+            onChangeText={onChangeDebugLatitude}
+            placeholder="Latitude"
+            placeholderTextColor="#94a3b8"
+            style={[styles.input, styles.debugInput]}
+            testID="debug-latitude-input"
+            value={debugLatitude}
+          />
+          <TextInput
+            autoCapitalize="none"
+            keyboardType="decimal-pad"
+            onChangeText={onChangeDebugLongitude}
+            placeholder="Longitude"
+            placeholderTextColor="#94a3b8"
+            style={[styles.input, styles.debugInput]}
+            testID="debug-longitude-input"
+            value={debugLongitude}
+          />
+          <TextInput
+            autoCapitalize="none"
+            keyboardType="decimal-pad"
+            onChangeText={onChangeDebugAccuracy}
+            placeholder="Accuracy meters (optional)"
+            placeholderTextColor="#94a3b8"
+            style={[styles.input, styles.debugInput]}
+            testID="debug-accuracy-input"
+            value={debugAccuracy}
+          />
+          <Pressable
+            accessibilityRole="button"
+            onPress={onInjectDebugLocation}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              pressed && styles.buttonPressed,
+            ]}
+            testID="inject-debug-location-button">
+            <Text style={styles.secondaryButtonText}>Inject location sample</Text>
+          </Pressable>
+          {(locationMessage || locationError) ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onClearLocationNotice}
+              style={({ pressed }) => [
+                styles.tertiaryButton,
+                pressed && styles.buttonPressed,
+              ]}
+              testID="clear-location-notice-button">
+              <Text style={styles.tertiaryButtonText}>Clear location notice</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
     );
   }
@@ -1023,15 +1238,102 @@ function renderProtectedSurface({
         testID={activeTab === 'latest' ? 'latest-visibility-text' : 'history-visibility-text'}>
         {visibilityCopy}
       </Text>
-      <Text style={[styles.helperText, bodyStyle]}>
+      <Text style={[styles.helperText, bodyStyle]} testID="location-surface-helper-text">
         {partnerSharing === 'enabled'
-          ? 'This surface is ready, but location data will only appear after your partner uploads a sample.'
+          ? 'Foreground live sync updates this surface automatically, and reconnects will re-sync missed records.'
           : 'Pairing remains active, but visibility stays closed until your partner explicitly shares with you.'}
       </Text>
+      <Text style={[styles.metaText, bodyStyle]} testID="latest-stream-status">
+        {streamStatusText}
+      </Text>
+      {locationError ? (
+        <Text style={styles.errorText} testID="location-surface-error">
+          {locationError}
+        </Text>
+      ) : null}
       {sharingState ? (
         <Text style={[styles.metaText, bodyStyle]}>
           Partner sharing updated at {formatTimestamp(sharingState.partner.updatedAt)}.
         </Text>
+      ) : null}
+
+      {activeTab === 'latest' && partnerSharing === 'enabled' ? (
+        <>
+          {isLoadingLatest ? (
+            <Text style={[styles.metaText, bodyStyle]}>Loading the newest shared location…</Text>
+          ) : null}
+          {latestLocation?.latestLocation ? (
+            <View style={styles.locationCard} testID="latest-location-card">
+              <Text style={[styles.sectionTitle, titleStyle]}>
+                {latestLocation.partner.email}
+              </Text>
+              <Text style={[styles.body, bodyStyle]} testID="latest-location-coordinates">
+                {formatCoordinate(latestLocation.latestLocation.latitude)},{' '}
+                {formatCoordinate(latestLocation.latestLocation.longitude)}
+              </Text>
+              <Text style={[styles.metaText, bodyStyle]} testID="latest-location-updated-at">
+                Last updated {formatFreshness(latestLocation.latestLocation.capturedAt, freshnessNow)}
+              </Text>
+              <Text style={[styles.metaText, bodyStyle]}>
+                Captured at {formatTimestamp(latestLocation.latestLocation.capturedAt)} · Source:{' '}
+                {formatLocationSource(latestLocation.latestLocation.source)}
+              </Text>
+              {latestLocation.latestLocation.accuracyMeters !== null ? (
+                <Text style={[styles.metaText, bodyStyle]}>
+                  Accuracy ±{latestLocation.latestLocation.accuracyMeters.toFixed(0)} m
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.emptyStateCard} testID="latest-empty-state">
+              <Text style={[styles.body, bodyStyle]}>
+                No shared location yet. Keep sharing enabled and wait for your partner’s next
+                upload.
+              </Text>
+            </View>
+          )}
+        </>
+      ) : null}
+
+      {activeTab === 'history' && partnerSharing === 'enabled' ? (
+        <>
+          {isLoadingHistory ? (
+            <Text style={[styles.metaText, bodyStyle]}>Loading the latest 7-day history…</Text>
+          ) : null}
+          {locationHistory?.history.length ? (
+            <View style={styles.section} testID="history-list">
+              <Text style={[styles.metaText, bodyStyle]}>
+                Showing {locationHistory.history.length} record
+                {locationHistory.history.length === 1 ? '' : 's'} from the last 7 days.
+              </Text>
+              {locationHistory.history.map((entry) => (
+                <View
+                  key={entry.id}
+                  style={styles.locationCard}
+                  testID={`history-entry-${entry.id}`}>
+                  <Text style={[styles.body, bodyStyle]}>
+                    {formatCoordinate(entry.latitude)}, {formatCoordinate(entry.longitude)}
+                  </Text>
+                  <Text style={[styles.metaText, bodyStyle]}>
+                    {formatFreshness(entry.capturedAt, freshnessNow)} · {formatTimestamp(entry.capturedAt)}
+                  </Text>
+                  <Text style={[styles.metaText, bodyStyle]}>
+                    Source: {formatLocationSource(entry.source)}
+                    {entry.accuracyMeters !== null
+                      ? ` · Accuracy ±${entry.accuracyMeters.toFixed(0)} m`
+                      : ''}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.emptyStateCard} testID="history-empty-state">
+              <Text style={[styles.body, bodyStyle]}>
+                No shared history in the last 7 days yet.
+              </Text>
+            </View>
+          )}
+        </>
       ) : null}
     </View>
   );
@@ -1294,6 +1596,42 @@ function formatInvitationStatus(status: PairingInvitationSummary['status']) {
   return 'Invalid';
 }
 
+function formatCoordinate(value: number) {
+  return value.toFixed(5);
+}
+
+function formatLocationSource(source: LocationPointSummary['source']) {
+  return source === 'debug' ? 'Debug injection' : 'Device GPS';
+}
+
+function formatFreshness(value: string, nowTimestamp: number) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  const diffMs = Math.max(0, nowTimestamp - date.getTime());
+  const diffMinutes = Math.floor(diffMs / 60_000);
+
+  if (diffMinutes < 1) {
+    return 'just now';
+  }
+
+  if (diffMinutes < 60) {
+    return `${diffMinutes} min ago`;
+  }
+
+  const diffHours = Math.floor(diffMinutes / 60);
+
+  if (diffHours < 24) {
+    return `${diffHours} hr ago`;
+  }
+
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
+}
+
 function formatTimestamp(value: string) {
   const date = new Date(value);
 
@@ -1447,6 +1785,11 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     marginTop: 12,
   },
+  tertiaryButton: {
+    alignItems: 'center',
+    marginTop: 10,
+    paddingVertical: 10,
+  },
   warningButton: {
     borderColor: '#dc2626',
   },
@@ -1462,6 +1805,11 @@ const styles = StyleSheet.create({
     color: '#2563eb',
     fontSize: 16,
     fontWeight: '700',
+  },
+  tertiaryButtonText: {
+    color: '#475569',
+    fontSize: 14,
+    fontWeight: '600',
   },
   warningButtonText: {
     color: '#dc2626',
@@ -1551,9 +1899,25 @@ const styles = StyleSheet.create({
     padding: 14,
     marginTop: 10,
   },
+  locationCard: {
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.68)',
+    padding: 14,
+    marginTop: 12,
+  },
+  emptyStateCard: {
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.42)',
+    padding: 14,
+    marginTop: 12,
+  },
   invitationButton: {
     marginTop: 14,
     paddingVertical: 12,
+  },
+  debugInput: {
+    marginTop: 12,
+    marginBottom: 0,
   },
   statusRow: {
     marginTop: 14,

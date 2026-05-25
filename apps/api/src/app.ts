@@ -5,6 +5,9 @@ import { Pool } from 'pg';
 import { resolveConfig, type AppConfig } from './config.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
+import { registerLocationRoutes } from './modules/location/routes.js';
+import { LocationRealtimeHub } from './modules/location/realtime.js';
+import { LocationService } from './modules/location/service.js';
 import { registerPairingRoutes } from './modules/pairing/routes.js';
 import { PairingService } from './modules/pairing/service.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -18,7 +21,13 @@ export function buildApp(configOverrides: Partial<AppConfig> = {}) {
     connectionString: config.databaseUrl,
   });
   const authService = new AuthService(pool, config);
-  const pairingService = new PairingService(pool);
+  const realtimeHub = new LocationRealtimeHub();
+  const locationService = new LocationService(pool, realtimeHub);
+  const pairingService = new PairingService(pool, {
+    publishSharingState: (sharingState) => {
+      realtimeHub.publishSharingState(sharingState);
+    },
+  });
 
   app.register(sensible);
   app.register(websocket);
@@ -44,8 +53,10 @@ export function buildApp(configOverrides: Partial<AppConfig> = {}) {
   );
   app.addHook('onReady', async () => {
     await authService.initialize();
+    locationService.startCleanupScheduler();
   });
   app.addHook('onClose', async () => {
+    locationService.stopCleanupScheduler();
     await pool.end();
   });
   app.register(registerHealthRoutes);
@@ -54,6 +65,14 @@ export function buildApp(configOverrides: Partial<AppConfig> = {}) {
   });
   app.register(async (instance) => {
     await registerPairingRoutes(instance, authService, pairingService);
+  });
+  app.register(async (instance) => {
+    await registerLocationRoutes(
+      instance,
+      authService,
+      locationService,
+      realtimeHub,
+    );
   });
 
   return app;

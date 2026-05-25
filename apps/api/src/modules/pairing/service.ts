@@ -13,7 +13,7 @@ import type {
 } from '@baby/shared';
 import type { Pool, PoolClient } from 'pg';
 
-type Queryable = Pick<Pool, 'query'> | PoolClient;
+export type Queryable = Pick<Pool, 'query'> | PoolClient;
 
 type UserRow = {
   id: string;
@@ -39,7 +39,7 @@ type InvitationRow = {
   responded_at: Date | null;
 };
 
-type SharingContextRow = {
+export type SharingContextRow = {
   pairing_id: string;
   pairing_created_at: Date;
   self_user_id: string;
@@ -61,6 +61,10 @@ type SharingContextRow = {
 const pendingInvitationStatuses = ['pending'] as const;
 const invitationTtlHours = 72;
 
+type PairingServiceHooks = {
+  publishSharingState?: (state: SharingStateResponse) => void | Promise<void>;
+};
+
 export class PairingError extends Error {
   constructor(
     readonly statusCode: number,
@@ -71,7 +75,10 @@ export class PairingError extends Error {
 }
 
 export class PairingService {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly hooks: PairingServiceHooks = {},
+  ) {}
 
   async createInvitation(
     inviterUserId: string,
@@ -436,20 +443,26 @@ export class PairingService {
   }
 
   async getSharingState(userId: string): Promise<SharingStateResponse> {
-    const context = await this.requireSharingContext(this.pool, userId);
+    const context = await requireSharingContext(this.pool, userId);
     return toSharingStateResponse(context);
   }
 
   async enableSharing(userId: string): Promise<SharingStateResponse> {
-    return this.updateSharingState(userId, 'enabled');
+    const state = await this.updateSharingState(userId, 'enabled');
+    this.publishSharingState(state);
+    return state;
   }
 
   async pauseSharing(userId: string): Promise<SharingStateResponse> {
-    return this.updateSharingState(userId, 'paused');
+    const state = await this.updateSharingState(userId, 'paused');
+    this.publishSharingState(state);
+    return state;
   }
 
   async revokeSharing(userId: string): Promise<SharingStateResponse> {
-    return this.updateSharingState(userId, 'revoked');
+    const state = await this.updateSharingState(userId, 'revoked');
+    this.publishSharingState(state);
+    return state;
   }
 
   private async updateSharingState(
@@ -457,7 +470,7 @@ export class PairingService {
     nextStatus: Extract<SharingStatus, 'enabled' | 'paused' | 'revoked'>,
   ): Promise<SharingStateResponse> {
     return this.withTransaction(async (client) => {
-      const context = await this.requireSharingContext(client, userId);
+      const context = await requireSharingContext(client, userId);
       const now = new Date();
 
       if (nextStatus === 'paused' && context.self_status !== 'enabled') {
@@ -492,62 +505,9 @@ export class PairingService {
       );
 
       return toSharingStateResponse(
-        await this.requireSharingContext(client, userId),
+        await requireSharingContext(client, userId),
       );
     });
-  }
-
-  private async requireSharingContext(
-    queryable: Queryable,
-    userId: string,
-  ): Promise<SharingContextRow> {
-    const result = await queryable.query<SharingContextRow>(
-      `
-        SELECT
-          p.id AS pairing_id,
-          p.created_at AS pairing_created_at,
-          self_user.id AS self_user_id,
-          self_user.email AS self_user_email,
-          self_consent.status AS self_status,
-          self_consent.enabled_at AS self_enabled_at,
-          self_consent.paused_at AS self_paused_at,
-          self_consent.revoked_at AS self_revoked_at,
-          self_consent.updated_at AS self_updated_at,
-          partner_user.id AS partner_user_id,
-          partner_user.email AS partner_user_email,
-          partner_consent.status AS partner_status,
-          partner_consent.enabled_at AS partner_enabled_at,
-          partner_consent.paused_at AS partner_paused_at,
-          partner_consent.revoked_at AS partner_revoked_at,
-          partner_consent.updated_at AS partner_updated_at
-        FROM pairing_members self_member
-        INNER JOIN pairings p ON p.id = self_member.pairing_id
-        INNER JOIN pairing_members partner_member
-          ON partner_member.pairing_id = p.id
-         AND partner_member.user_id <> self_member.user_id
-        INNER JOIN users self_user ON self_user.id = self_member.user_id
-        INNER JOIN users partner_user ON partner_user.id = partner_member.user_id
-        INNER JOIN sharing_consents self_consent
-          ON self_consent.pairing_id = p.id
-         AND self_consent.user_id = self_member.user_id
-        INNER JOIN sharing_consents partner_consent
-          ON partner_consent.pairing_id = p.id
-         AND partner_consent.user_id = partner_member.user_id
-        WHERE self_member.user_id = $1
-      `,
-      [userId],
-    );
-
-    const context = result.rows[0];
-
-    if (!context) {
-      throw new PairingError(
-        409,
-        'Complete pairing before managing sharing.',
-      );
-    }
-
-    return context;
   }
 
   private async withTransaction<T>(
@@ -566,6 +526,10 @@ export class PairingService {
     } finally {
       client.release();
     }
+  }
+
+  private publishSharingState(state: SharingStateResponse) {
+    void Promise.resolve(this.hooks.publishSharingState?.(state)).catch(() => undefined);
   }
 }
 
@@ -605,6 +569,59 @@ export async function findActivePairingSummary(
     },
     createdAt: row.pairing_created_at.toISOString(),
   };
+}
+
+export async function requireSharingContext(
+  queryable: Queryable,
+  userId: string,
+): Promise<SharingContextRow> {
+  const result = await queryable.query<SharingContextRow>(
+    `
+      SELECT
+        p.id AS pairing_id,
+        p.created_at AS pairing_created_at,
+        self_user.id AS self_user_id,
+        self_user.email AS self_user_email,
+        self_consent.status AS self_status,
+        self_consent.enabled_at AS self_enabled_at,
+        self_consent.paused_at AS self_paused_at,
+        self_consent.revoked_at AS self_revoked_at,
+        self_consent.updated_at AS self_updated_at,
+        partner_user.id AS partner_user_id,
+        partner_user.email AS partner_user_email,
+        partner_consent.status AS partner_status,
+        partner_consent.enabled_at AS partner_enabled_at,
+        partner_consent.paused_at AS partner_paused_at,
+        partner_consent.revoked_at AS partner_revoked_at,
+        partner_consent.updated_at AS partner_updated_at
+      FROM pairing_members self_member
+      INNER JOIN pairings p ON p.id = self_member.pairing_id
+      INNER JOIN pairing_members partner_member
+        ON partner_member.pairing_id = p.id
+       AND partner_member.user_id <> self_member.user_id
+      INNER JOIN users self_user ON self_user.id = self_member.user_id
+      INNER JOIN users partner_user ON partner_user.id = partner_member.user_id
+      INNER JOIN sharing_consents self_consent
+        ON self_consent.pairing_id = p.id
+       AND self_consent.user_id = self_member.user_id
+      INNER JOIN sharing_consents partner_consent
+        ON partner_consent.pairing_id = p.id
+       AND partner_consent.user_id = partner_member.user_id
+      WHERE self_member.user_id = $1
+    `,
+    [userId],
+  );
+
+  const context = result.rows[0];
+
+  if (!context) {
+    throw new PairingError(
+      409,
+      'Complete pairing before managing sharing.',
+    );
+  }
+
+  return context;
 }
 
 async function findUserById(queryable: Queryable, userId: string) {

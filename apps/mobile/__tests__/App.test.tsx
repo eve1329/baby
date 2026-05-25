@@ -12,10 +12,14 @@ import {
   loadStoredSession,
   saveStoredSession,
 } from '../src/auth/storage';
+import { useLocationSharing } from '../src/location/useLocationSharing';
 import type {
   ActivePairingSummary,
   AuthSessionState,
   AuthSuccessResponse,
+  LocationPointSummary,
+  PartnerLatestLocationResponse,
+  PartnerLocationHistoryResponse,
   PairingInvitationListResponse,
   PairingInvitationSummary,
   SharingStateResponse,
@@ -36,6 +40,10 @@ jest.mock('../src/auth/storage', () => ({
   saveStoredSession: jest.fn(),
 }));
 
+jest.mock('../src/location/useLocationSharing', () => ({
+  useLocationSharing: jest.fn(),
+}));
+
 jest.mock('react-native-safe-area-context', () => {
   return {
     SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -53,6 +61,7 @@ const mockedGetDeviceMetadata = jest.mocked(getDeviceMetadata);
 const mockedClearStoredSession = jest.mocked(clearStoredSession);
 const mockedLoadStoredSession = jest.mocked(loadStoredSession);
 const mockedSaveStoredSession = jest.mocked(saveStoredSession);
+const mockedUseLocationSharing = jest.mocked(useLocationSharing);
 
 const baseTimestamp = '2026-05-24T00:00:00.000Z';
 const laterTimestamp = '2026-05-24T12:00:00.000Z';
@@ -60,6 +69,28 @@ const emptyInvitations: PairingInvitationListResponse = {
   incoming: [],
   outgoing: [],
 };
+const mountedRenderers: ReactTestRenderer.ReactTestRenderer[] = [];
+
+function createLocationSharingState(
+  overrides: Partial<ReturnType<typeof useLocationSharing>> = {},
+): ReturnType<typeof useLocationSharing> {
+  return {
+    clearLocationNotice: jest.fn(),
+    injectDebugLocation: jest.fn(async () => undefined),
+    isLoadingHistory: false,
+    isLoadingLatest: false,
+    isStreamConnected: true,
+    lastUploadedSelfLocation: null,
+    latestLocation: null,
+    locationError: null,
+    locationHistory: null,
+    locationMessage: null,
+    pendingUploadCount: 0,
+    refreshLocationState: jest.fn(async () => undefined),
+    streamStatusText: 'Live sync connected',
+    ...overrides,
+  };
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -71,9 +102,23 @@ beforeEach(() => {
   mockedLoadStoredSession.mockResolvedValue(null);
   mockedSaveStoredSession.mockResolvedValue(undefined);
   mockedClearStoredSession.mockResolvedValue(undefined);
+  mockedUseLocationSharing.mockReturnValue(createLocationSharingState());
 });
 
-afterEach(() => {
+afterEach(async () => {
+  while (mountedRenderers.length > 0) {
+    const renderer = mountedRenderers.pop();
+
+    if (!renderer) {
+      continue;
+    }
+
+    await act(async () => {
+      renderer.unmount();
+      await flush();
+    });
+  }
+
   mockedCreateAuthApi.mockReset();
 });
 
@@ -322,6 +367,103 @@ test('partner pause and revoke states immediately tighten latest visibility afte
   );
 });
 
+test('renders the latest shared location with freshness and timestamps when the partner is sharing', async () => {
+  const selfUser = createUser('self@example.com', 'user-self');
+  const partnerUser = createUser('partner@example.com', 'user-partner');
+  const pairing = createPairing(partnerUser);
+  const session = createSession({ pairing, user: selfUser });
+  const partnerEnabledState = createSharingState({
+    pairing,
+    partnerStatus: 'enabled',
+    partnerUser,
+    selfStatus: 'disabled',
+    selfUser,
+  });
+  const latestPoint = createLocationPoint({
+    capturedAt: laterTimestamp,
+    id: 'latest-location',
+    latitude: 39.9042,
+    longitude: 116.4074,
+    source: 'debug',
+  });
+  const controller = buildApiController({
+    session,
+    sharingState: partnerEnabledState,
+  });
+
+  mockedLoadStoredSession.mockResolvedValue(session);
+  mockedUseLocationSharing.mockImplementation(() =>
+    createLocationSharingState({
+      latestLocation: createLatestLocationResponse({
+        latestLocation: latestPoint,
+        pairing,
+        partnerUser,
+      }),
+    }),
+  );
+
+  const renderer = await renderApp(controller.api);
+
+  await press(renderer, 'protected-tab-latest');
+
+  expect(await textByTestId(renderer, 'latest-location-coordinates')).toContain(
+    '39.90420, 116.40740',
+  );
+  expect(await textByTestId(renderer, 'latest-location-updated-at')).toContain(
+    'Last updated',
+  );
+});
+
+test('accepts debug location injection input and shows an empty history state when no records exist yet', async () => {
+  const selfUser = createUser('self@example.com', 'user-self');
+  const partnerUser = createUser('partner@example.com', 'user-partner');
+  const pairing = createPairing(partnerUser);
+  const session = createSession({ pairing, user: selfUser });
+  const enabledSharingState = createSharingState({
+    pairing,
+    partnerStatus: 'enabled',
+    partnerUser,
+    selfStatus: 'enabled',
+    selfUser,
+  });
+  const injectDebugLocation = jest.fn(async () => undefined);
+  const controller = buildApiController({
+    session,
+    sharingState: enabledSharingState,
+  });
+
+  mockedLoadStoredSession.mockResolvedValue(session);
+  mockedUseLocationSharing.mockImplementation(() =>
+    createLocationSharingState({
+      injectDebugLocation,
+      locationHistory: createLocationHistoryResponse({
+        history: [],
+        pairing,
+        partnerUser,
+        sharingStatus: 'enabled',
+      }),
+      pendingUploadCount: 2,
+    }),
+  );
+
+  const renderer = await renderApp(controller.api);
+
+  await press(renderer, 'protected-tab-sharing');
+  expect(await textByTestId(renderer, 'pending-upload-text')).toContain('2');
+
+  await changeText(renderer, 'debug-latitude-input', '31.2304');
+  await changeText(renderer, 'debug-longitude-input', '121.4737');
+  await changeText(renderer, 'debug-accuracy-input', '6');
+  await press(renderer, 'inject-debug-location-button');
+
+  expect(injectDebugLocation).toHaveBeenCalledWith(31.2304, 121.4737, 6);
+
+  await press(renderer, 'protected-tab-history');
+  expect(await textByTestId(renderer, 'history-empty-state')).toContain(
+    'No shared history in the last 7 days yet.',
+  );
+});
+
 function buildApiController({
   invitations = emptyInvitations,
   session,
@@ -442,6 +584,69 @@ function createSharingState({
   };
 }
 
+function createLocationPoint({
+  capturedAt = baseTimestamp,
+  id = 'location-id',
+  latitude,
+  longitude,
+  source,
+}: {
+  capturedAt?: string;
+  id?: string;
+  latitude: number;
+  longitude: number;
+  source: LocationPointSummary['source'];
+}): LocationPointSummary {
+  return {
+    accuracyMeters: 8,
+    capturedAt,
+    id,
+    latitude,
+    longitude,
+    receivedAt: capturedAt,
+    source,
+  };
+}
+
+function createLatestLocationResponse({
+  latestLocation,
+  pairing,
+  partnerUser,
+}: {
+  latestLocation: LocationPointSummary | null;
+  pairing: ActivePairingSummary;
+  partnerUser: AuthSuccessResponse['user'];
+}): PartnerLatestLocationResponse {
+  return {
+    latestLocation,
+    pairing,
+    partner: partnerUser,
+    serverTime: laterTimestamp,
+    sharingStatus: 'enabled',
+  };
+}
+
+function createLocationHistoryResponse({
+  history,
+  pairing,
+  partnerUser,
+  sharingStatus,
+}: {
+  history: LocationPointSummary[];
+  pairing: ActivePairingSummary;
+  partnerUser: AuthSuccessResponse['user'];
+  sharingStatus: SharingStatus;
+}): PartnerLocationHistoryResponse {
+  return {
+    history,
+    pairing,
+    partner: partnerUser,
+    serverTime: laterTimestamp,
+    sharingStatus,
+    windowStart: baseTimestamp,
+  };
+}
+
 function createInvitation({
   id,
   invitee,
@@ -486,6 +691,7 @@ async function renderApp(api: ReturnType<typeof buildApiController>['api']) {
     await flush();
   });
   await flushRenderer();
+  mountedRenderers.push(renderer);
 
   return renderer;
 }
