@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">BabyMobile</string>
+    <string name="location_permission_rationale">Baby uses location to keep live sharing accurate for your paired partner. You can pause or revoke sharing any time.</string>
 </resources>

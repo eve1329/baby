@@ -17,7 +17,9 @@ import type {
   ActivePairingSummary,
   AuthSessionState,
   AuthSuccessResponse,
+  LocationPlaceSummary,
   LocationPointSummary,
+  LocationReminderEventSummary,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
   PairingInvitationListResponse,
@@ -84,9 +86,11 @@ function createLocationSharingState(
     latestLocation: null,
     locationError: null,
     locationHistory: null,
+    locationPlaces: [],
     locationMessage: null,
     pendingUploadCount: 0,
     refreshLocationState: jest.fn(async () => undefined),
+    reminderEvents: [],
     streamStatusText: 'Live sync connected',
     ...overrides,
   };
@@ -216,11 +220,10 @@ test('accepts an incoming invitation and lands in the paired but unshared state'
 
   await press(renderer, 'accept-invitation-incoming-1');
 
-  expect(await textByTestId(renderer, 'pairing-status-text')).toContain(
-    'Current partner: partner@example.com',
-  );
-  expect(await textByTestId(renderer, 'self-sharing-status')).toContain('Off');
-  expect(await textByTestId(renderer, 'partner-sharing-status')).toContain('Off');
+  expect(await hasTestId(renderer, 'map-home-surface')).toBe(true);
+  expect(await textByTestId(renderer, 'home-map-title')).toContain('Where');
+  expect(await textByTestId(renderer, 'home-sharing-summary')).toContain('You: Off');
+  expect(await textByTestId(renderer, 'home-sharing-summary')).toContain('Partner: Off');
 
   await press(renderer, 'protected-tab-latest');
   expect(await textByTestId(renderer, 'latest-visibility-text')).toContain(
@@ -414,6 +417,70 @@ test('renders the latest shared location with freshness and timestamps when the 
   );
 });
 
+test('shows a map-first home summary with freshness, places, reminders, and location copy', async () => {
+  const selfUser = createUser('self@example.com', 'user-self');
+  const partnerUser = createUser('partner@example.com', 'user-partner');
+  const pairing = createPairing(partnerUser);
+  const session = createSession({ pairing, user: selfUser });
+  const sharingState = createSharingState({
+    pairing,
+    partnerStatus: 'enabled',
+    partnerUser,
+    selfStatus: 'enabled',
+    selfUser,
+  });
+  const latestPoint = createLocationPoint({
+    capturedAt: laterTimestamp,
+    id: 'latest-location',
+    latitude: 39.9042,
+    longitude: 116.4074,
+    source: 'debug',
+  });
+  const controller = buildApiController({
+    session,
+    sharingState,
+  });
+
+  mockedLoadStoredSession.mockResolvedValue(session);
+  mockedUseLocationSharing.mockImplementation(() =>
+    createLocationSharingState({
+      latestLocation: createLatestLocationResponse({
+        latestLocation: latestPoint,
+        pairing,
+        partnerUser,
+      }),
+      locationPlaces: [
+        createLocationPlace({
+          label: 'Home',
+          kind: 'home',
+        }),
+        createLocationPlace({
+          id: 'place-common',
+          kind: 'common',
+          label: 'Cafe',
+        }),
+      ],
+      reminderEvents: [
+        createReminderEvent({
+          kind: 'arrival',
+          placeId: 'place-home',
+          userId: partnerUser.id,
+        }),
+      ],
+    }),
+  );
+
+  const renderer = await renderApp(controller.api);
+
+  expect(await hasTestId(renderer, 'map-home-surface')).toBe(true);
+  expect(await textByTestId(renderer, 'home-map-title')).toContain('Where');
+  expect(await textByTestId(renderer, 'home-freshness-text')).toContain('Last update');
+  expect(await textByTestId(renderer, 'home-sharing-summary')).toContain('You: On');
+  expect(await textByTestId(renderer, 'home-reminder-summary')).toContain('arrival');
+  expect(await textByTestId(renderer, 'home-place-summary')).toContain('2 saved places');
+  expect(await textByTestId(renderer, 'location-permission-copy')).toContain('location');
+});
+
 test('accepts debug location injection input and shows an empty history state when no records exist yet', async () => {
   const selfUser = createUser('self@example.com', 'user-self');
   const partnerUser = createUser('partner@example.com', 'user-partner');
@@ -605,6 +672,41 @@ function createLocationPoint({
     longitude,
     receivedAt: capturedAt,
     source,
+  };
+}
+
+function createLocationPlace(
+  overrides: Partial<LocationPlaceSummary> = {},
+): LocationPlaceSummary {
+  return {
+    arrivalReminderEnabled: true,
+    createdAt: baseTimestamp,
+    departureReminderEnabled: true,
+    id: 'place-home',
+    isActive: true,
+    kind: 'home',
+    label: 'Home',
+    latitude: 31.2304,
+    longitude: 121.4737,
+    pairingId: 'pairing-id',
+    radiusMeters: 150,
+    updatedAt: laterTimestamp,
+    ...overrides,
+  };
+}
+
+function createReminderEvent(
+  overrides: Partial<LocationReminderEventSummary> = {},
+): LocationReminderEventSummary {
+  return {
+    capturedAt: laterTimestamp,
+    id: 'reminder-event-1',
+    kind: 'arrival',
+    pairingId: 'pairing-id',
+    placeId: 'place-home',
+    triggeredAt: laterTimestamp,
+    userId: 'user-partner',
+    ...overrides,
   };
 }
 

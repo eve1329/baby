@@ -1,20 +1,28 @@
 export type AppConfig = {
+  environment: AppEnvironment;
   databaseUrl: string;
   tokenSecret: string;
   accessTokenTtlSeconds: number;
   refreshSessionTtlDays: number;
 };
 
+export type AppEnvironment = 'dev' | 'staging' | 'production';
+
 const defaultDatabaseUrl =
   'postgresql://postgres:postgres@127.0.0.1:54329/baby';
 const defaultTokenSecret = 'baby-local-auth-secret';
 const defaultAccessTokenTtlSeconds = 15 * 60;
 const defaultRefreshSessionTtlDays = 30;
+const placeholderTokenSecrets = new Set([
+  'replace-me-staging-secret',
+  'replace-me-production-secret',
+]);
 
 export function resolveConfig(
   overrides: Partial<AppConfig> = {},
 ): AppConfig {
-  return {
+  const config: AppConfig = {
+    environment: resolveEnvironment(overrides.environment ?? process.env.APP_ENV),
     databaseUrl:
       overrides.databaseUrl ??
       process.env.DATABASE_URL ??
@@ -36,6 +44,10 @@ export function resolveConfig(
         defaultRefreshSessionTtlDays,
       ),
   };
+
+  validateConfig(config);
+
+  return config;
 }
 
 function readPositiveInteger(value: string | undefined, fallback: number) {
@@ -50,4 +62,33 @@ function readPositiveInteger(value: string | undefined, fallback: number) {
   }
 
   return parsed;
+}
+
+function resolveEnvironment(value: string | undefined): AppEnvironment {
+  if (value === 'dev' || value === 'staging' || value === 'production') {
+    return value;
+  }
+
+  if (value) {
+    throw new Error(
+      `Unsupported APP_ENV "${value}". Expected one of: dev, staging, production.`,
+    );
+  }
+
+  return 'dev';
+}
+
+function validateConfig(config: AppConfig) {
+  if (config.environment === 'dev') {
+    return;
+  }
+
+  if (
+    config.tokenSecret === defaultTokenSecret ||
+    placeholderTokenSecrets.has(config.tokenSecret)
+  ) {
+    throw new Error(
+      `AUTH_TOKEN_SECRET must be replaced before starting the API in ${config.environment}.`,
+    );
+  }
 }

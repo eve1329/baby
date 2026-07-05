@@ -3,6 +3,8 @@ import type {
   AuthCredentialsInput,
   AuthSessionState,
   AuthSuccessResponse,
+  LocationPlacesResponse,
+  LocationReminderEventsResponse,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
   CreatePairingInvitationResponse,
@@ -201,6 +203,22 @@ export function createAuthApi(options: {
     },
     getPartnerLocationHistory(accessToken: string) {
       return request<PartnerLocationHistoryResponse>('/location/history', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    getLocationPlaces(accessToken: string) {
+      return request<LocationPlacesResponse>('/location/places', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    },
+    getLocationReminderEvents(accessToken: string) {
+      return request<LocationReminderEventsResponse>('/location/reminders', {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${accessToken}`,

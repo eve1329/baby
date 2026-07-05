@@ -1,19 +1,44 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { UploadLocationSampleRequest } from '@baby/shared';
+import type {
+  LocationPlaceKind,
+  UploadLocationSampleRequest,
+} from '@baby/shared';
 import { authErrorResponseSchema } from '../auth/schemas.js';
 import { AuthError, type AuthService } from '../auth/service.js';
 import { requireSession, sendAuthError } from '../auth/http.js';
 import { PairingError } from '../pairing/service.js';
 import { LocationRealtimeHub } from './realtime.js';
 import {
+  createLocationPlaceRequestSchema,
   latestPartnerLocationResponseSchema,
+  locationPlaceParamsSchema,
+  locationPlaceResponseSchema,
+  locationPlacesResponseSchema,
+  locationReminderEventsResponseSchema,
   partnerLocationHistoryResponseSchema,
+  updateLocationPlaceRequestSchema,
   uploadLocationSampleRequestSchema,
   uploadLocationSampleResponseSchema,
 } from './schemas.js';
 import { LocationService } from './service.js';
 
 type UploadLocationBody = UploadLocationSampleRequest;
+
+type CreateLocationPlaceBody = {
+  label: string;
+  kind: LocationPlaceKind;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  arrivalReminderEnabled: boolean;
+  departureReminderEnabled: boolean;
+};
+
+type UpdateLocationPlaceBody = Partial<CreateLocationPlaceBody>;
+
+type LocationPlaceParams = {
+  placeId: string;
+};
 
 const errorResponseSchema = authErrorResponseSchema;
 
@@ -42,6 +67,169 @@ export async function registerLocationRoutes(
       );
       reply.code(201);
       return response;
+    } catch (error) {
+      return sendLocationError(reply, error);
+    }
+  });
+
+  app.post<{ Body: CreateLocationPlaceBody }>('/location/places', {
+    schema: {
+      body: createLocationPlaceRequestSchema,
+      response: {
+        201: locationPlaceResponseSchema,
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+        409: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const session = await requireSession(request, authService);
+      const response = await locationService.createPlace(
+        session.user.id,
+        request.body,
+      );
+      reply.code(201);
+      return response;
+    } catch (error) {
+      return sendLocationError(reply, error);
+    }
+  });
+
+  app.get('/location/places', {
+    schema: {
+      response: {
+        200: locationPlacesResponseSchema,
+        401: errorResponseSchema,
+        409: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const session = await requireSession(request, authService);
+      return await locationService.listPlaces(session.user.id);
+    } catch (error) {
+      return sendLocationError(reply, error);
+    }
+  });
+
+  app.patch<{ Params: LocationPlaceParams; Body: UpdateLocationPlaceBody }>(
+    '/location/places/:placeId',
+    {
+      schema: {
+        params: locationPlaceParamsSchema,
+        body: updateLocationPlaceRequestSchema,
+        response: {
+          200: locationPlaceResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const session = await requireSession(request, authService);
+        return await locationService.updatePlace(
+          session.user.id,
+          request.params.placeId,
+          request.body,
+        );
+      } catch (error) {
+        return sendLocationError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: LocationPlaceParams }>(
+    '/location/places/:placeId/pause',
+    {
+      schema: {
+        params: locationPlaceParamsSchema,
+        response: {
+          200: locationPlaceResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const session = await requireSession(request, authService);
+        return await locationService.pausePlace(
+          session.user.id,
+          request.params.placeId,
+        );
+      } catch (error) {
+        return sendLocationError(reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: LocationPlaceParams }>(
+    '/location/places/:placeId/resume',
+    {
+      schema: {
+        params: locationPlaceParamsSchema,
+        response: {
+          200: locationPlaceResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const session = await requireSession(request, authService);
+        return await locationService.resumePlace(
+          session.user.id,
+          request.params.placeId,
+        );
+      } catch (error) {
+        return sendLocationError(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: LocationPlaceParams }>(
+    '/location/places/:placeId',
+    {
+      schema: {
+        params: locationPlaceParamsSchema,
+        response: {
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const session = await requireSession(request, authService);
+        await locationService.deletePlace(session.user.id, request.params.placeId);
+        reply.code(204);
+        return reply.send();
+      } catch (error) {
+        return sendLocationError(reply, error);
+      }
+    },
+  );
+
+  app.get('/location/reminders', {
+    schema: {
+      response: {
+        200: locationReminderEventsResponseSchema,
+        401: errorResponseSchema,
+        409: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const session = await requireSession(request, authService);
+      return await locationService.listReminderEvents(session.user.id);
     } catch (error) {
       return sendLocationError(reply, error);
     }

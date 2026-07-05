@@ -20,9 +20,13 @@ import {
   it,
 } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { resolveConfig } from '../src/config.js';
+import {
+  resolveTestDatabaseUrl,
+  runDatabaseInitialization,
+} from './testConfig.js';
 
-const databaseUrl = resolveConfig().databaseUrl;
+const testTokenSecret = 'test-location-secret';
+const databaseUrl = resolveTestDatabaseUrl(testTokenSecret);
 const defaultPassword = '***********!';
 
 type Credentials = {
@@ -31,6 +35,39 @@ type Credentials = {
   deviceId: string;
   platform: 'ios' | 'android';
   deviceLabel: string;
+};
+
+type LocationPlaceResponse = {
+  place: {
+    id: string;
+    pairingId: string;
+    label: string;
+    kind: 'home' | 'common';
+    latitude: number;
+    longitude: number;
+    radiusMeters: number;
+    arrivalReminderEnabled: boolean;
+    departureReminderEnabled: boolean;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+  };
+};
+
+type LocationPlacesResponse = {
+  places: LocationPlaceResponse['place'][];
+};
+
+type LocationReminderEventsResponse = {
+  events: Array<{
+    id: string;
+    placeId: string;
+    pairingId: string;
+    userId: string;
+    kind: 'arrival' | 'departure';
+    triggeredAt: string;
+    capturedAt: string;
+  }>;
 };
 
 describe('location sync and history flows', () => {
@@ -43,9 +80,11 @@ describe('location sync and history flows', () => {
       connectionString: databaseUrl,
     });
 
+    runDatabaseInitialization(databaseUrl);
+
     app = buildApp({
       databaseUrl,
-      tokenSecret: 'test-location-secret',
+      tokenSecret: testTokenSecret,
     });
 
     await app.ready();
@@ -78,8 +117,8 @@ describe('location sync and history flows', () => {
   });
 
   afterAll(async () => {
-    await app.close();
-    await pool.end();
+    await app?.close();
+    await pool?.end();
   });
 
   it('uploads samples, exposes the newest partner location, and limits history to the last seven days', async () => {
@@ -145,6 +184,169 @@ describe('location sync and history flows', () => {
       firstRecentCapture,
     ]);
     expect(historyPayload.history).toHaveLength(2);
+  });
+
+  it('creates, lists, updates, pauses, resumes, and deletes places for the active pairing', async () => {
+    const { sender } = await createPairedUsers(app);
+
+    const createPlace = await app.inject({
+      method: 'POST',
+      url: '/location/places',
+      headers: bearer(sender.accessToken),
+      payload: {
+        label: 'Home',
+        kind: 'home',
+        latitude: 31.2304,
+        longitude: 121.4737,
+        radiusMeters: 120,
+        arrivalReminderEnabled: true,
+        departureReminderEnabled: false,
+      },
+    });
+
+    expect(createPlace.statusCode).toBe(201);
+
+    const createdPlace = createPlace.json<LocationPlaceResponse>().place;
+    expect(createdPlace.label).toBe('Home');
+    expect(createdPlace.isActive).toBe(true);
+
+    const listPlaces = await app.inject({
+      method: 'GET',
+      url: '/location/places',
+      headers: bearer(sender.accessToken),
+    });
+
+    expect(listPlaces.statusCode).toBe(200);
+    expect(listPlaces.json<LocationPlacesResponse>().places).toHaveLength(1);
+
+    const updatePlace = await app.inject({
+      method: 'PATCH',
+      url: `/location/places/${createdPlace.id}`,
+      headers: bearer(sender.accessToken),
+      payload: {
+        label: 'Apartment',
+        radiusMeters: 180,
+        departureReminderEnabled: true,
+      },
+    });
+
+    expect(updatePlace.statusCode).toBe(200);
+    expect(updatePlace.json<LocationPlaceResponse>().place).toMatchObject({
+      id: createdPlace.id,
+      label: 'Apartment',
+      radiusMeters: 180,
+      departureReminderEnabled: true,
+    });
+
+    const pausePlace = await app.inject({
+      method: 'POST',
+      url: `/location/places/${createdPlace.id}/pause`,
+      headers: bearer(sender.accessToken),
+    });
+
+    expect(pausePlace.statusCode).toBe(200);
+    expect(pausePlace.json<LocationPlaceResponse>().place.isActive).toBe(false);
+
+    const resumePlace = await app.inject({
+      method: 'POST',
+      url: `/location/places/${createdPlace.id}/resume`,
+      headers: bearer(sender.accessToken),
+    });
+
+    expect(resumePlace.statusCode).toBe(200);
+    expect(resumePlace.json<LocationPlaceResponse>().place.isActive).toBe(true);
+
+    const deletePlace = await app.inject({
+      method: 'DELETE',
+      url: `/location/places/${createdPlace.id}`,
+      headers: bearer(sender.accessToken),
+    });
+
+    expect(deletePlace.statusCode).toBe(204);
+
+    const listAfterDelete = await app.inject({
+      method: 'GET',
+      url: '/location/places',
+      headers: bearer(sender.accessToken),
+    });
+
+    expect(listAfterDelete.statusCode).toBe(200);
+    expect(listAfterDelete.json<LocationPlacesResponse>().places).toEqual([]);
+  });
+
+  it('records arrival and departure reminder events when a partner crosses an active place boundary', async () => {
+    const { sender, viewer } = await createSharedPair(app);
+
+    const createPlace = await app.inject({
+      method: 'POST',
+      url: '/location/places',
+      headers: bearer(viewer.accessToken),
+      payload: {
+        label: 'Home',
+        kind: 'home',
+        latitude: 31.2304,
+        longitude: 121.4737,
+        radiusMeters: 150,
+        arrivalReminderEnabled: true,
+        departureReminderEnabled: true,
+      },
+    });
+
+    expect(createPlace.statusCode).toBe(201);
+
+    const place = createPlace.json<LocationPlaceResponse>().place;
+
+    const baselineUpload = await uploadLocation(app, sender.accessToken, {
+      latitude: 31.228,
+      longitude: 121.47,
+      capturedAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+      source: 'debug',
+    });
+
+    expect(baselineUpload.statusCode).toBe(201);
+
+    const arrivalUpload = await uploadLocation(app, sender.accessToken, {
+      latitude: 31.2304,
+      longitude: 121.4737,
+      capturedAt: new Date(Date.now() - 60 * 1000).toISOString(),
+      source: 'debug',
+    });
+
+    expect(arrivalUpload.statusCode).toBe(201);
+
+    const arrivalEvents = await app.inject({
+      method: 'GET',
+      url: '/location/reminders',
+      headers: bearer(viewer.accessToken),
+    });
+
+    expect(arrivalEvents.statusCode).toBe(200);
+    expect(arrivalEvents.json<LocationReminderEventsResponse>().events[0]).toMatchObject({
+      placeId: place.id,
+      userId: sender.user.id,
+      kind: 'arrival',
+    });
+
+    const departureUpload = await uploadLocation(app, sender.accessToken, {
+      latitude: 31.228,
+      longitude: 121.47,
+      capturedAt: new Date().toISOString(),
+      source: 'debug',
+    });
+
+    expect(departureUpload.statusCode).toBe(201);
+
+    const reminderEvents = await app.inject({
+      method: 'GET',
+      url: '/location/reminders',
+      headers: bearer(viewer.accessToken),
+    });
+
+    expect(reminderEvents.statusCode).toBe(200);
+    expect(reminderEvents.json<LocationReminderEventsResponse>().events.map((event) => event.kind)).toEqual([
+      'departure',
+      'arrival',
+    ]);
   });
 
   it('streams partner location and sharing updates to a foreground viewer without manual refresh', async () => {

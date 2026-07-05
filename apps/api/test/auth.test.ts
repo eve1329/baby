@@ -14,9 +14,13 @@ import {
   it,
 } from 'vitest';
 import { buildApp } from '../src/app.js';
+import {
+  resolveTestDatabaseUrl,
+  runDatabaseInitialization,
+} from './testConfig.js';
 
-const databaseUrl =
-  process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54329/baby';
+const testTokenSecret = 'test-auth-secret';
+const databaseUrl = resolveTestDatabaseUrl(testTokenSecret);
 const defaultPassword = 'Password123!';
 
 type Credentials = {
@@ -36,9 +40,11 @@ describe('auth session lifecycle', () => {
       connectionString: databaseUrl,
     });
 
+    runDatabaseInitialization(databaseUrl);
+
     app = buildApp({
       databaseUrl,
-      tokenSecret: 'test-auth-secret',
+      tokenSecret: testTokenSecret,
     });
 
     await app.ready();
@@ -59,8 +65,8 @@ describe('auth session lifecycle', () => {
   });
 
   afterAll(async () => {
-    await app.close();
-    await pool.end();
+    await app?.close();
+    await pool?.end();
   });
 
   it('registers a user and immediately creates a device session', async () => {

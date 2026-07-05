@@ -27,7 +27,9 @@ import type {
   ActivePairingSummary,
   AuthSessionState,
   AuthSuccessResponse,
+  LocationPlaceSummary,
   LocationPointSummary,
+  LocationReminderEventSummary,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
   PairingInvitationListResponse,
@@ -67,6 +69,7 @@ type ProtectedSurfaceProps = {
   latestLocation: PartnerLatestLocationResponse | null;
   locationError: string | null;
   locationHistory: PartnerLocationHistoryResponse | null;
+  locationPlaces: LocationPlaceSummary[];
   locationMessage: string | null;
   onChangeDebugAccuracy: (value: string) => void;
   onChangeDebugLatitude: (value: string) => void;
@@ -78,6 +81,7 @@ type ProtectedSurfaceProps = {
   onRunSharingAction: (action: SharingAction) => void;
   partnerSharing: SharingStatus;
   pendingUploadCount: number;
+  reminderEvents: LocationReminderEventSummary[];
   sharingState: SharingStateResponse | null;
   streamStatusText: string;
   submitInvitation: () => void;
@@ -597,9 +601,11 @@ function AppContent() {
     latestLocation,
     locationError,
     locationHistory,
+    locationPlaces,
     locationMessage,
     pendingUploadCount,
     refreshLocationState,
+    reminderEvents,
     streamStatusText,
   } = useLocationSharing({
     api: authApi,
@@ -733,6 +739,7 @@ function AppContent() {
               latestLocation,
               locationError,
               locationHistory,
+              locationPlaces,
               locationMessage,
               onChangeDebugAccuracy: setDebugAccuracy,
               onChangeDebugLatitude: setDebugLatitude,
@@ -746,6 +753,7 @@ function AppContent() {
               onRunSharingAction: runSharingAction,
               partnerSharing,
               pendingUploadCount,
+              reminderEvents,
               sharingState,
               streamStatusText,
               submitInvitation,
@@ -908,6 +916,7 @@ function renderProtectedSurface({
   latestLocation,
   locationError,
   locationHistory,
+  locationPlaces,
   locationMessage,
   onChangeDebugAccuracy,
   onChangeDebugLatitude,
@@ -919,6 +928,7 @@ function renderProtectedSurface({
   onRunSharingAction,
   partnerSharing,
   pendingUploadCount,
+  reminderEvents,
   sharingState,
   streamStatusText,
   submitInvitation,
@@ -926,38 +936,102 @@ function renderProtectedSurface({
   titleStyle,
 }: ProtectedSurfaceProps) {
   if (activeTab === 'home') {
+    if (activePairing) {
+      const latestPoint = latestLocation?.latestLocation ?? null;
+      const latestReminder = reminderEvents[0] ?? null;
+      const latestReminderPlace = latestReminder
+        ? locationPlaces.find((place) => place.id === latestReminder.placeId) ?? null
+        : null;
+
+      return (
+        <View style={[styles.surfaceCard, surfaceStyle]} testID="map-home-surface">
+          <Text style={[styles.surfaceTitle, titleStyle]} testID="home-map-title">
+            Where {activePairing.partner.email} is right now
+          </Text>
+          <Text style={[styles.body, bodyStyle]} testID="pairing-status-text">
+            Current partner: {activePairing.partner.email}
+          </Text>
+          <Text style={[styles.metaText, bodyStyle]} testID="pairing-created-at">
+            Paired since {formatTimestamp(activePairing.createdAt)}.
+          </Text>
+          {isLoadingProtectedState ? (
+            <Text style={[styles.metaText, bodyStyle]}>Refreshing pairing and sharing…</Text>
+          ) : null}
+
+          <View style={styles.mapHeroCard}>
+            <Text style={styles.mapHeroEyebrow}>Map home</Text>
+            <Text style={[styles.mapHeroHeadline, titleStyle]}>
+              {getHomeMapHeadline(latestPoint, partnerSharing, activePairing.partner.email)}
+            </Text>
+            <Text style={[styles.body, bodyStyle]} testID="home-freshness-text">
+              {getHomeFreshnessCopy(latestPoint, partnerSharing, freshnessNow)}
+            </Text>
+            <Text style={[styles.metaText, bodyStyle]}>
+              {getHomeMapSupportCopy(latestPoint, partnerSharing, activePairing.partner.email)}
+            </Text>
+            {latestPoint ? (
+              <View style={styles.mapCoordinateRow}>
+                <Text style={styles.mapCoordinateLabel}>Lat</Text>
+                <Text style={[styles.mapCoordinateValue, titleStyle]}>
+                  {formatCoordinate(latestPoint.latitude)}
+                </Text>
+                <Text style={styles.mapCoordinateLabel}>Lng</Text>
+                <Text style={[styles.mapCoordinateValue, titleStyle]}>
+                  {formatCoordinate(latestPoint.longitude)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <Text style={[styles.body, bodyStyle]} testID="home-sharing-summary">
+            You: {formatSharingStatus(activeSharingStatus)} · Partner:{' '}
+            {formatSharingStatus(partnerSharing)}
+          </Text>
+          {renderStatusPanel('You', activeSharingStatus, bodyStyle, 'self-sharing-status')}
+          {renderStatusPanel(
+            activePairing.partner.email,
+            partnerSharing,
+            bodyStyle,
+            'partner-sharing-status',
+          )}
+          <Text style={[styles.body, bodyStyle]} testID="home-visibility-note">
+            {getVisibilityNote(activeSharingStatus, partnerSharing)}
+          </Text>
+
+          <View style={styles.summaryGrid}>
+            <View style={styles.summaryTile}>
+              <Text style={styles.summaryTileLabel}>Places</Text>
+              <Text style={[styles.body, bodyStyle]} testID="home-place-summary">
+                {getHomePlaceSummary(locationPlaces)}
+              </Text>
+            </View>
+            <View style={styles.summaryTile}>
+              <Text style={styles.summaryTileLabel}>Reminders</Text>
+              <Text style={[styles.body, bodyStyle]} testID="home-reminder-summary">
+                {getHomeReminderSummary(latestReminder, latestReminderPlace, freshnessNow)}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[styles.helperText, bodyStyle]} testID="location-permission-copy">
+            Allow location access to keep live sharing accurate, and pause or revoke
+            sharing any time from the Sharing tab.
+          </Text>
+        </View>
+      );
+    }
+
     return (
       <View style={[styles.surfaceCard, surfaceStyle]} testID="home-surface">
         <Text style={[styles.surfaceTitle, titleStyle]}>Pairing home</Text>
         <Text style={[styles.body, bodyStyle]} testID="pairing-status-text">
-          {activePairing
-            ? `Current partner: ${activePairing.partner.email}`
-            : 'You do not have an active partner yet.'}
+          You do not have an active partner yet.
         </Text>
         {isLoadingProtectedState ? (
           <Text style={[styles.metaText, bodyStyle]}>Refreshing pairing and sharing…</Text>
         ) : null}
 
-        {activePairing ? (
-          <>
-            <Text style={[styles.metaText, bodyStyle]} testID="pairing-created-at">
-              Paired since {formatTimestamp(activePairing.createdAt)}.
-            </Text>
-            {renderStatusPanel('You', activeSharingStatus, bodyStyle, 'self-sharing-status')}
-            {renderStatusPanel(
-              activePairing.partner.email,
-              partnerSharing,
-              bodyStyle,
-              'partner-sharing-status',
-            )}
-            <Text style={[styles.body, bodyStyle]} testID="home-visibility-note">
-              {getVisibilityNote(activeSharingStatus, partnerSharing)}
-            </Text>
-            <Text style={[styles.helperText, bodyStyle]}>
-              Pairing unlocks sharing controls, but it never starts sharing automatically.
-            </Text>
-          </>
-        ) : (
+        {!activePairing ? (
           <>
             <Text style={[styles.helperText, bodyStyle]}>
               Send an invitation or accept one to unlock your partner, sharing, latest location,
@@ -1010,7 +1084,7 @@ function renderProtectedSurface({
               type: 'outgoing',
             })}
           </>
-        )}
+        ) : null}
       </View>
     );
   }
@@ -1560,6 +1634,109 @@ function getPartnerVisibilityCopy(
   return `${partnerEmail} has not enabled sharing yet. Their ${subject} stays hidden even though you are already paired.`;
 }
 
+function getHomeMapHeadline(
+  latestPoint: LocationPointSummary | null,
+  partnerStatus: SharingStatus,
+  partnerEmail: string,
+) {
+  if (latestPoint) {
+    return `Where ${partnerEmail} last checked in`;
+  }
+
+  if (partnerStatus === 'enabled') {
+    return `Where ${partnerEmail} will appear once the first point syncs`;
+  }
+
+  if (partnerStatus === 'paused') {
+    return `Where ${partnerEmail} will appear after sharing resumes`;
+  }
+
+  if (partnerStatus === 'revoked') {
+    return `Where ${partnerEmail} will reappear after sharing is enabled again`;
+  }
+
+  return `Where ${partnerEmail} will appear after sharing starts`;
+}
+
+function getHomeFreshnessCopy(
+  latestPoint: LocationPointSummary | null,
+  partnerStatus: SharingStatus,
+  nowTimestamp: number,
+) {
+  if (latestPoint) {
+    return `Last update ${formatFreshness(latestPoint.capturedAt, nowTimestamp)}.`;
+  }
+
+  if (partnerStatus === 'enabled') {
+    return 'Last update pending while the first shared point arrives.';
+  }
+
+  if (partnerStatus === 'paused') {
+    return 'Last update hidden while your partner has sharing paused.';
+  }
+
+  if (partnerStatus === 'revoked') {
+    return 'Last update hidden until your partner enables sharing again.';
+  }
+
+  return 'Last update will appear once your partner enables sharing.';
+}
+
+function getHomeMapSupportCopy(
+  latestPoint: LocationPointSummary | null,
+  partnerStatus: SharingStatus,
+  partnerEmail: string,
+) {
+  if (latestPoint) {
+    const accuracyCopy =
+      latestPoint.accuracyMeters !== null
+        ? `Accuracy +/-${latestPoint.accuracyMeters.toFixed(0)} m`
+        : 'Accuracy unavailable';
+
+    return `${accuracyCopy} · Captured ${formatTimestamp(latestPoint.capturedAt)} · Source ${formatLocationSource(latestPoint.source)}`;
+  }
+
+  if (partnerStatus === 'enabled') {
+    return `${partnerEmail} is share-ready, but there is no uploaded point yet.`;
+  }
+
+  if (partnerStatus === 'paused') {
+    return `${partnerEmail} paused sharing, so the map stays frozen until they resume.`;
+  }
+
+  if (partnerStatus === 'revoked') {
+    return `${partnerEmail} revoked sharing, so the map stays empty until they opt back in.`;
+  }
+
+  return `${partnerEmail} has not enabled sharing yet, so the map stays intentionally blank.`;
+}
+
+function getHomePlaceSummary(locationPlaces: LocationPlaceSummary[]) {
+  const placeCount = locationPlaces.length;
+
+  if (placeCount === 0) {
+    return 'No saved places yet.';
+  }
+
+  const homeCount = locationPlaces.filter((place) => place.kind === 'home').length;
+  const commonCount = placeCount - homeCount;
+
+  return `${placeCount} saved places. ${homeCount} home, ${commonCount} common.`;
+}
+
+function getHomeReminderSummary(
+  latestReminder: LocationReminderEventSummary | null,
+  latestReminderPlace: LocationPlaceSummary | null,
+  nowTimestamp: number,
+) {
+  if (!latestReminder) {
+    return 'No arrival or departure reminders yet.';
+  }
+
+  const placeLabel = latestReminderPlace?.label ?? 'Saved place';
+  return `Latest reminder: ${latestReminder.kind} at ${placeLabel} ${formatFreshness(latestReminder.triggeredAt, nowTimestamp)}.`;
+}
+
 function formatSharingStatus(status: SharingStatus) {
   if (status === 'enabled') {
     return 'On';
@@ -1839,6 +2016,48 @@ const styles = StyleSheet.create({
     padding: 18,
     marginTop: 24,
   },
+  mapHeroCard: {
+    marginTop: 16,
+    borderRadius: 22,
+    padding: 18,
+    backgroundColor: '#dbeafe',
+    borderWidth: 1,
+    borderColor: '#93c5fd',
+  },
+  mapHeroEyebrow: {
+    color: '#1d4ed8',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  mapHeroHeadline: {
+    marginTop: 8,
+    fontSize: 22,
+    fontWeight: '700',
+    lineHeight: 30,
+  },
+  mapCoordinateRow: {
+    marginTop: 16,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  mapCoordinateLabel: {
+    color: '#2563eb',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  mapCoordinateValue: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
   surfaceLight: {
     backgroundColor: '#eff6ff',
   },
@@ -1887,6 +2106,23 @@ const styles = StyleSheet.create({
   },
   section: {
     marginTop: 20,
+  },
+  summaryGrid: {
+    marginTop: 18,
+    gap: 12,
+  },
+  summaryTile: {
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.58)',
+    padding: 14,
+  },
+  summaryTileLabel: {
+    color: '#1d4ed8',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginBottom: 8,
   },
   sectionTitle: {
     fontSize: 17,

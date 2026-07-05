@@ -20,9 +20,13 @@ import {
   it,
 } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { resolveConfig } from '../src/config.js';
+import {
+  resolveTestDatabaseUrl,
+  runDatabaseInitialization,
+} from './testConfig.js';
 
-const databaseUrl = resolveConfig().databaseUrl;
+const testTokenSecret = 'test-pairing-secret';
+const databaseUrl = resolveTestDatabaseUrl(testTokenSecret);
 const defaultPassword = '***********!';
 
 type Credentials = {
@@ -42,9 +46,11 @@ describe('pairing and sharing flows', () => {
       connectionString: databaseUrl,
     });
 
+    runDatabaseInitialization(databaseUrl);
+
     app = buildApp({
       databaseUrl,
-      tokenSecret: 'test-pairing-secret',
+      tokenSecret: testTokenSecret,
     });
 
     await app.ready();
@@ -65,8 +71,8 @@ describe('pairing and sharing flows', () => {
   });
 
   afterAll(async () => {
-    await app.close();
-    await pool.end();
+    await app?.close();
+    await pool?.end();
   });
 
   it('creates an invitation, keeps both users unpaired, and exposes pending state to both sides', async () => {
