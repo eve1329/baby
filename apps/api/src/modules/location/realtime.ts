@@ -1,5 +1,7 @@
 import type {
+  LocationPlaceSummary,
   LocationPointSummary,
+  LocationReminderEventSummary,
   PairingUserSummary,
   SharingStateResponse,
 } from '@baby/shared';
@@ -55,6 +57,18 @@ export class LocationRealtimeHub {
 
     this.publish(sharingState.self.user.id, selfEvent);
     this.publish(sharingState.partner.user.id, partnerEvent);
+  }
+
+  publishReminderEvent(
+    userId: string,
+    place: LocationPlaceSummary,
+    event: LocationReminderEventSummary,
+  ) {
+    this.publish(userId, {
+      event,
+      place,
+      type: 'location-reminder-triggered',
+    });
   }
 
   private unregister(userId: string, socket: RealtimeSocket) {

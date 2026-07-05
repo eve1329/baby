@@ -6,7 +6,9 @@ import type {
   AuthSessionState,
   AuthSuccessResponse,
   CreatePairingInvitationResponse,
+  LocationPlaceSummary,
   LocationPointSummary,
+  LocationReminderEventSummary,
   LocationStreamEvent,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
@@ -26,7 +28,9 @@ export type {
   AuthSessionState,
   AuthSuccessResponse,
   CreatePairingInvitationResponse,
+  LocationPlaceSummary,
   LocationPointSummary,
+  LocationReminderEventSummary,
   LocationStreamEvent,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
@@ -40,3 +44,11 @@ export type {
 };
 
 export type AuthCredentialsInput = AuthCredentialsRequest;
+
+export type LocationPlacesResponse = {
+  places: LocationPlaceSummary[];
+};
+
+export type LocationReminderEventsResponse = {
+  events: LocationReminderEventSummary[];
+};

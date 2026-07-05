@@ -3,6 +3,7 @@ import sensible from '@fastify/sensible';
 import websocket from '@fastify/websocket';
 import { Pool } from 'pg';
 import { resolveConfig, type AppConfig } from './config.js';
+import { ensureDatabaseIsMigrated } from './database/migrations.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
 import { registerLocationRoutes } from './modules/location/routes.js';
@@ -52,7 +53,7 @@ export function buildApp(configOverrides: Partial<AppConfig> = {}) {
     },
   );
   app.addHook('onReady', async () => {
-    await authService.initialize();
+    await ensureDatabaseIsMigrated(pool);
     locationService.startCleanupScheduler();
   });
   app.addHook('onClose', async () => {

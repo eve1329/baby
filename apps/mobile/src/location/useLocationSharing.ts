@@ -9,7 +9,9 @@ import {
   Platform,
 } from 'react-native';
 import type {
+  LocationPlaceSummary,
   LocationPointSummary,
+  LocationReminderEventSummary,
   LocationStreamEvent,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
@@ -51,9 +53,11 @@ type UseLocationSharingResult = {
   latestLocation: PartnerLatestLocationResponse | null;
   locationError: string | null;
   locationHistory: PartnerLocationHistoryResponse | null;
+  locationPlaces: LocationPlaceSummary[];
   locationMessage: string | null;
   pendingUploadCount: number;
   refreshLocationState: () => Promise<void>;
+  reminderEvents: LocationReminderEventSummary[];
   streamStatusText: string;
 };
 
@@ -80,6 +84,9 @@ export function useLocationSharing({
     useState<PartnerLatestLocationResponse | null>(null);
   const [locationHistory, setLocationHistory] =
     useState<PartnerLocationHistoryResponse | null>(null);
+  const [locationPlaces, setLocationPlaces] = useState<LocationPlaceSummary[]>([]);
+  const [reminderEvents, setReminderEvents] =
+    useState<LocationReminderEventSummary[]>([]);
   const [pendingUploadCount, setPendingUploadCount] = useState(0);
   const [lastUploadedSelfLocation, setLastUploadedSelfLocation] =
     useState<LocationPointSummary | null>(null);
@@ -265,6 +272,54 @@ export function useLocationSharing({
     }
   }, [api]);
 
+  const loadLocationPlaces = useCallback(async () => {
+    const currentSession = sessionRef.current;
+
+    if (!currentSession?.pairing) {
+      setLocationPlaces([]);
+      return;
+    }
+
+    try {
+      const response = await api.getLocationPlaces(currentSession.accessToken);
+      setLocationPlaces(response.places);
+      setLocationError(null);
+    } catch (error) {
+      const message = await authErrorHandlerRef.current(
+        error,
+        'Unable to load saved places right now.',
+      );
+
+      if (message) {
+        setLocationError(message);
+      }
+    }
+  }, [api]);
+
+  const loadReminderEvents = useCallback(async () => {
+    const currentSession = sessionRef.current;
+
+    if (!currentSession?.pairing) {
+      setReminderEvents([]);
+      return;
+    }
+
+    try {
+      const response = await api.getLocationReminderEvents(currentSession.accessToken);
+      setReminderEvents(response.events);
+      setLocationError(null);
+    } catch (error) {
+      const message = await authErrorHandlerRef.current(
+        error,
+        'Unable to load recent place reminders right now.',
+      );
+
+      if (message) {
+        setLocationError(message);
+      }
+    }
+  }, [api]);
+
   const refreshLocationState = useCallback(async () => {
     await flushPendingUploads();
 
@@ -276,6 +331,7 @@ export function useLocationSharing({
 
     try {
       const nextSharingState = await api.getSharingState(currentSession.accessToken);
+      sharingStateRef.current = nextSharingState;
       sharingStateSyncRef.current(nextSharingState);
     } catch (error) {
       const message = await authErrorHandlerRef.current(
@@ -291,8 +347,17 @@ export function useLocationSharing({
     await Promise.all([
       loadLatestLocation(),
       loadLocationHistory(),
+      loadLocationPlaces(),
+      loadReminderEvents(),
     ]);
-  }, [api, flushPendingUploads, loadLatestLocation, loadLocationHistory]);
+  }, [
+    api,
+    flushPendingUploads,
+    loadLatestLocation,
+    loadLocationHistory,
+    loadLocationPlaces,
+    loadReminderEvents,
+  ]);
 
   const handlePositionSuccess = useCallback(
     async (
@@ -512,6 +577,16 @@ export function useLocationSharing({
       return;
     }
 
+    if (event.type === 'location-reminder-triggered') {
+      setLocationPlaces((current) => mergeLocationPlaces(current, event.place));
+      setReminderEvents((current) => mergeReminderEvents(current, event.event));
+      setLocationMessage(
+        `Latest reminder: ${event.event.kind} at ${event.place.label}.`,
+      );
+      return;
+    }
+
+    sharingStateRef.current = event.sharingState;
     sharingStateSyncRef.current(event.sharingState);
 
     if (event.sharingState.partner.status !== 'enabled') {
@@ -523,8 +598,15 @@ export function useLocationSharing({
     Promise.all([
       loadLatestLocation(),
       loadLocationHistory(),
+      loadLocationPlaces(),
+      loadReminderEvents(),
     ]).catch(() => undefined);
-  }, [loadLatestLocation, loadLocationHistory]);
+  }, [
+    loadLatestLocation,
+    loadLocationHistory,
+    loadLocationPlaces,
+    loadReminderEvents,
+  ]);
 
   const connectStream = useCallback(() => {
     const currentSession = sessionRef.current;
@@ -594,8 +676,10 @@ export function useLocationSharing({
     if (!session) {
       setLatestLocation(null);
       setLocationHistory(null);
+      setLocationPlaces([]);
       setLastUploadedSelfLocation(null);
       setLocationMessage(null);
+      setReminderEvents([]);
       stopWatchingPosition();
       closeStream();
       clearPendingUploads().catch(() => undefined);
@@ -610,6 +694,8 @@ export function useLocationSharing({
       stopWatchingPosition();
       setLatestLocation(null);
       setLocationHistory(null);
+      setLocationPlaces([]);
+      setReminderEvents([]);
       return;
     }
 
@@ -626,6 +712,8 @@ export function useLocationSharing({
     Promise.all([
       loadLatestLocation(),
       loadLocationHistory(),
+      loadLocationPlaces(),
+      loadReminderEvents(),
     ]).catch(() => undefined);
   }, [
     captureCurrentPosition,
@@ -633,6 +721,8 @@ export function useLocationSharing({
     flushPendingUploads,
     loadLatestLocation,
     loadLocationHistory,
+    loadLocationPlaces,
+    loadReminderEvents,
     sharingState,
     sharingState?.pairing.id,
     sharingState?.partner.status,
@@ -695,9 +785,11 @@ export function useLocationSharing({
     latestLocation,
     locationError,
     locationHistory,
+    locationPlaces,
     locationMessage,
     pendingUploadCount,
     refreshLocationState,
+    reminderEvents,
     streamStatusText,
   };
 }
@@ -720,4 +812,32 @@ function mergeLocationHistory(
     const rightTime = new Date(right.capturedAt).getTime();
     return rightTime - leftTime;
   });
+}
+
+function mergeLocationPlaces(
+  currentPlaces: LocationPlaceSummary[],
+  nextPlace: LocationPlaceSummary,
+) {
+  return [
+    nextPlace,
+    ...currentPlaces.filter((place) => place.id !== nextPlace.id),
+  ].sort((left, right) => left.label.localeCompare(right.label));
+}
+
+function mergeReminderEvents(
+  currentEvents: LocationReminderEventSummary[],
+  nextEvent: LocationReminderEventSummary,
+) {
+  const nextEvents = [
+    nextEvent,
+    ...currentEvents.filter((event) => event.id !== nextEvent.id),
+  ];
+
+  return nextEvents
+    .sort((left, right) => {
+      const leftTime = new Date(left.triggeredAt).getTime();
+      const rightTime = new Date(right.triggeredAt).getTime();
+      return rightTime - leftTime;
+    })
+    .slice(0, 50);
 }

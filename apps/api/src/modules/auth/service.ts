@@ -74,117 +74,12 @@ export class AuthError extends Error {
 
 export class AuthService {
   private readonly jwtSecret: Uint8Array;
-  private readonly schemaLockId = 36235001;
 
   constructor(
     private readonly pool: Pool,
     private readonly config: AppConfig,
   ) {
     this.jwtSecret = new TextEncoder().encode(config.tokenSecret);
-  }
-
-  async initialize() {
-    await this.withTransaction(async (client) => {
-      await client.query('SELECT pg_advisory_xact_lock($1)', [
-        this.schemaLockId,
-      ]);
-
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS users (
-          id UUID PRIMARY KEY,
-          email TEXT NOT NULL UNIQUE,
-          password_hash TEXT NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS devices (
-          id UUID PRIMARY KEY,
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          device_identifier TEXT NOT NULL,
-          platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
-          device_label TEXT NOT NULL,
-          last_seen_at TIMESTAMPTZ NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL,
-          UNIQUE (user_id, device_identifier)
-        );
-
-        CREATE TABLE IF NOT EXISTS sessions (
-          id UUID PRIMARY KEY,
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          device_id UUID NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-          refresh_token_hash TEXT NOT NULL UNIQUE,
-          expires_at TIMESTAMPTZ NOT NULL,
-          revoked_at TIMESTAMPTZ,
-          created_at TIMESTAMPTZ NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS pairings (
-          id UUID PRIMARY KEY,
-          created_at TIMESTAMPTZ NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS pairing_members (
-          pairing_id UUID NOT NULL REFERENCES pairings(id) ON DELETE CASCADE,
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          PRIMARY KEY (pairing_id, user_id),
-          UNIQUE (user_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS pairing_invitations (
-          id UUID PRIMARY KEY,
-          inviter_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          invitee_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          status TEXT NOT NULL CHECK (
-            status IN ('pending', 'accepted', 'declined', 'expired', 'invalidated')
-          ),
-          expires_at TIMESTAMPTZ NOT NULL,
-          created_at TIMESTAMPTZ NOT NULL,
-          responded_at TIMESTAMPTZ,
-          CHECK (inviter_user_id <> invitee_user_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS sharing_consents (
-          pairing_id UUID NOT NULL REFERENCES pairings(id) ON DELETE CASCADE,
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          status TEXT NOT NULL CHECK (
-            status IN ('disabled', 'enabled', 'paused', 'revoked')
-          ),
-          enabled_at TIMESTAMPTZ,
-          paused_at TIMESTAMPTZ,
-          revoked_at TIMESTAMPTZ,
-          created_at TIMESTAMPTZ NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL,
-          PRIMARY KEY (pairing_id, user_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS location_points (
-          id UUID PRIMARY KEY,
-          pairing_id UUID NOT NULL REFERENCES pairings(id) ON DELETE CASCADE,
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          latitude DOUBLE PRECISION NOT NULL,
-          longitude DOUBLE PRECISION NOT NULL,
-          accuracy_meters DOUBLE PRECISION,
-          source TEXT NOT NULL CHECK (source IN ('device', 'debug')),
-          captured_at TIMESTAMPTZ NOT NULL,
-          received_at TIMESTAMPTZ NOT NULL
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_devices_user_id ON devices(user_id);
-        CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
-        CREATE INDEX IF NOT EXISTS idx_sessions_device_id ON sessions(device_id);
-        CREATE INDEX IF NOT EXISTS idx_pairing_invitations_inviter
-          ON pairing_invitations(inviter_user_id);
-        CREATE INDEX IF NOT EXISTS idx_pairing_invitations_invitee
-          ON pairing_invitations(invitee_user_id);
-        CREATE INDEX IF NOT EXISTS idx_pairing_invitations_status
-          ON pairing_invitations(status);
-        CREATE INDEX IF NOT EXISTS idx_location_points_pairing_user_captured
-          ON location_points(pairing_id, user_id, captured_at DESC, received_at DESC);
-      `);
-    });
   }
 
   async register(input: AuthCredentials): Promise<AuthResponse> {

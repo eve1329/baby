@@ -4,8 +4,16 @@ import type { SharingStateResponse, SharingStatus } from './sharing.js';
 import { SHARING_STATUS_VALUES } from './sharing.js';
 
 export const LOCATION_SOURCE_VALUES = ['device', 'debug'] as const;
+export const LOCATION_PLACE_KIND_VALUES = ['home', 'common'] as const;
+export const LOCATION_REMINDER_EVENT_KIND_VALUES = [
+  'arrival',
+  'departure',
+] as const;
 
 export type LocationSource = (typeof LOCATION_SOURCE_VALUES)[number];
+export type LocationPlaceKind = (typeof LOCATION_PLACE_KIND_VALUES)[number];
+export type LocationReminderEventKind =
+  (typeof LOCATION_REMINDER_EVENT_KIND_VALUES)[number];
 
 export type LocationPointSummary = {
   id: string;
@@ -15,6 +23,31 @@ export type LocationPointSummary = {
   source: LocationSource;
   capturedAt: string;
   receivedAt: string;
+};
+
+export type LocationPlaceSummary = {
+  id: string;
+  pairingId: string;
+  label: string;
+  kind: LocationPlaceKind;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  arrivalReminderEnabled: boolean;
+  departureReminderEnabled: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type LocationReminderEventSummary = {
+  id: string;
+  placeId: string;
+  pairingId: string;
+  userId: string;
+  kind: LocationReminderEventKind;
+  triggeredAt: string;
+  capturedAt: string;
 };
 
 export type UploadLocationSampleRequest = {
@@ -58,9 +91,16 @@ export type SharingStateUpdatedEvent = {
   sharingState: SharingStateResponse;
 };
 
+export type LocationReminderTriggeredEvent = {
+  type: 'location-reminder-triggered';
+  place: LocationPlaceSummary;
+  event: LocationReminderEventSummary;
+};
+
 export type LocationStreamEvent =
   | PartnerLocationUpdatedEvent
-  | SharingStateUpdatedEvent;
+  | SharingStateUpdatedEvent
+  | LocationReminderTriggeredEvent;
 
 const idSchema = {
   type: 'string',
@@ -81,6 +121,15 @@ const nullableDateTimeSchema = {
 
 const locationNumberSchema = {
   type: 'number',
+} as const;
+
+const booleanSchema = {
+  type: 'boolean',
+} as const;
+
+const positiveIntegerSchema = {
+  type: 'integer',
+  minimum: 1,
 } as const;
 
 const nullableLocationNumberSchema = {
@@ -120,6 +169,77 @@ export const locationPointSummarySchema = {
     },
     capturedAt: dateTimeSchema,
     receivedAt: dateTimeSchema,
+  },
+} as const;
+
+export const locationPlaceSummarySchema = {
+  type: 'object',
+  required: [
+    'id',
+    'pairingId',
+    'label',
+    'kind',
+    'latitude',
+    'longitude',
+    'radiusMeters',
+    'arrivalReminderEnabled',
+    'departureReminderEnabled',
+    'isActive',
+    'createdAt',
+    'updatedAt',
+  ],
+  properties: {
+    id: idSchema,
+    pairingId: idSchema,
+    label: {
+      type: 'string',
+      minLength: 1,
+    },
+    kind: {
+      type: 'string',
+      enum: [...LOCATION_PLACE_KIND_VALUES],
+    },
+    latitude: {
+      type: 'number',
+      minimum: -90,
+      maximum: 90,
+    },
+    longitude: {
+      type: 'number',
+      minimum: -180,
+      maximum: 180,
+    },
+    radiusMeters: positiveIntegerSchema,
+    arrivalReminderEnabled: booleanSchema,
+    departureReminderEnabled: booleanSchema,
+    isActive: booleanSchema,
+    createdAt: dateTimeSchema,
+    updatedAt: dateTimeSchema,
+  },
+} as const;
+
+export const locationReminderEventSummarySchema = {
+  type: 'object',
+  required: [
+    'id',
+    'placeId',
+    'pairingId',
+    'userId',
+    'kind',
+    'triggeredAt',
+    'capturedAt',
+  ],
+  properties: {
+    id: idSchema,
+    placeId: idSchema,
+    pairingId: idSchema,
+    userId: idSchema,
+    kind: {
+      type: 'string',
+      enum: [...LOCATION_REMINDER_EVENT_KIND_VALUES],
+    },
+    triggeredAt: dateTimeSchema,
+    capturedAt: dateTimeSchema,
   },
 } as const;
 
