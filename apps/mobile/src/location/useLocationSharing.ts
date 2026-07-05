@@ -19,6 +19,7 @@ import type {
 } from '@baby/shared';
 import { createAuthApi } from '../auth/api';
 import type { AuthSuccessResponse } from '../auth/types';
+import { resolveWsBaseUrl } from '../config/runtime';
 import {
   PendingLocationUploadQueue,
   type PendingLocationUpload,
@@ -27,9 +28,6 @@ import {
   loadPendingLocationUploads,
   savePendingLocationUploads,
 } from './storage';
-
-const iosWsBaseUrl = 'ws://127.0.0.1:3110';
-const androidWsBaseUrl = 'ws://10.0.2.2:3110';
 
 type UseLocationSharingParams = {
   api: ReturnType<typeof createAuthApi>;
@@ -627,7 +625,7 @@ export function useLocationSharing({
     setStreamStatus('connecting');
     currentStreamTokenRef.current = currentSession.accessToken;
 
-    const baseUrl = Platform.OS === 'android' ? androidWsBaseUrl : iosWsBaseUrl;
+    const baseUrl = resolveWsBaseUrl();
     const socket = new WebSocket(
       `${baseUrl}/location/stream?accessToken=${encodeURIComponent(currentSession.accessToken)}`,
     );

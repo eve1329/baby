@@ -15,17 +15,14 @@ import type {
   UploadLocationSampleRequest,
   UploadLocationSampleResponse,
 } from './types';
-import { Platform } from 'react-native';
-
-const iosBaseUrl = 'http://127.0.0.1:3110';
-const androidBaseUrl = 'http://10.0.2.2:3110';
+import { resolveApiBaseUrl } from '../config/runtime';
 
 function resolveBaseUrl(baseUrl?: string) {
   if (baseUrl) {
-    return baseUrl;
+    return baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
   }
 
-  return Platform.OS === 'android' ? androidBaseUrl : iosBaseUrl;
+  return resolveApiBaseUrl();
 }
 
 export type FetchLike = typeof fetch;

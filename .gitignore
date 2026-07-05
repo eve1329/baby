@@ -2,10 +2,15 @@ node_modules/
 apps/mobile/node_modules/
 apps/mobile/build/
 apps/mobile/coverage/
+.DS_Store
+.agents/
+docs/superpowers/
 apps/mobile/android/.gradle/
 apps/mobile/android/app/build/
 apps/mobile/android/build/
 apps/mobile/ios/Pods/
+apps/mobile/ios/BabyMobile.xcworkspace/
+apps/mobile/ios/Podfile.lock
 apps/mobile/vendor/
 apps/api/dist/
 packages/shared/dist/
@@ -15,3 +20,5 @@ packages/shared/src/pairing.js
 packages/shared/src/sharing.js
 tmp/
 .worktrees/
+apps/mobile/src/config/runtime.generated.ts
+config/environments/*.local.env
