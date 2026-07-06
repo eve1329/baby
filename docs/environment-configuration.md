@@ -69,6 +69,14 @@ npm run api:db:migrate
 npm run dev:api
 ```
 
+## AMap Reverse Geocode
+
+- Mobile 不会接收 AMap Web service key，也不会把 key 写进 runtime config。
+- 只在 API 侧设置 `AMAP_WEB_SERVICE_KEY`。
+- 本地开发时，仓库提交的 `dev.env` 保持空值；真实 key 放到
+  `config/environments/dev.local.env`。
+- 当前功能只为最新一条伴侣共享位置补充格式化地址。
+
 ## 切换到 staging / production
 
 切环境只需要改 `APP_ENV`，不需要改代码：
