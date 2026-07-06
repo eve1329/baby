@@ -1,6 +1,11 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { validateProductionReadiness } from './check-production-readiness.mjs';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function validProductionEnv(overrides = {}) {
   return {
@@ -78,6 +83,54 @@ describe('validateProductionReadiness', () => {
     );
   });
 
+  it('rejects malformed database URLs outside dev', () => {
+    assert.deepEqual(
+      messagesFor(
+        'production',
+        validProductionEnv({
+          DATABASE_URL: 'not-a-url',
+        }),
+      ),
+      ['DATABASE_URL must be a valid URL for APP_ENV=production.'],
+    );
+  });
+
+  it('rejects .localhost database hostnames outside dev', () => {
+    assert.deepEqual(
+      messagesFor(
+        'production',
+        validProductionEnv({
+          DATABASE_URL: 'postgresql://postgres:postgres@db.localhost:5432/baby',
+        }),
+      ),
+      ['DATABASE_URL must not point to a local host for APP_ENV=production.'],
+    );
+  });
+
+  it('rejects any 127.0.0.0/8 database host outside dev', () => {
+    assert.deepEqual(
+      messagesFor(
+        'production',
+        validProductionEnv({
+          DATABASE_URL: 'postgresql://postgres:postgres@127.1.2.3:5432/baby',
+        }),
+      ),
+      ['DATABASE_URL must not point to a local host for APP_ENV=production.'],
+    );
+  });
+
+  it('rejects IPv6-mapped loopback database URLs outside dev', () => {
+    assert.deepEqual(
+      messagesFor(
+        'production',
+        validProductionEnv({
+          DATABASE_URL: 'postgresql://postgres:postgres@[::ffff:127.0.0.1]:5432/baby',
+        }),
+      ),
+      ['DATABASE_URL must not point to a local host for APP_ENV=production.'],
+    );
+  });
+
   it('rejects insecure mobile API URLs outside dev', () => {
     assert.deepEqual(
       messagesFor(
@@ -124,5 +177,18 @@ describe('validateProductionReadiness', () => {
       'MOBILE_WS_BASE_URL_IOS is required for APP_ENV=production.',
       'MOBILE_WS_BASE_URL_ANDROID is required for APP_ENV=production.',
     ]);
+  });
+
+  it('is safe to import without a CLI entry path', () => {
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', "await import('./scripts/check-production-readiness.mjs')"],
+      {
+        cwd: rootDir,
+        encoding: 'utf8',
+      },
+    );
+
+    assert.equal(result.status, 0, result.stderr || result.stdout);
   });
 });

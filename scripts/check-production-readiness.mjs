@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadEnvironmentConfig } from './env-utils.mjs';
@@ -17,13 +18,6 @@ const placeholderValues = new Set([
   'replace-me-production-secret',
   'replace-me-staging-amap-key',
   'replace-me-production-amap-key',
-]);
-const localDatabaseHosts = new Set([
-  '127.0.0.1',
-  'localhost',
-  '0.0.0.0',
-  '::1',
-  '[::1]',
 ]);
 const apiUrlKeys = [
   'MOBILE_API_BASE_URL_IOS',
@@ -68,7 +62,14 @@ export function validateProductionReadiness({ appEnv, env, loadedFiles = [] }) {
   }
 
   const databaseUrl = readValue(env, 'DATABASE_URL');
-  if (databaseUrl && isLocalDatabaseUrl(databaseUrl)) {
+  const parsedDatabaseUrl = parseUrl(databaseUrl);
+
+  if (databaseUrl && !parsedDatabaseUrl) {
+    errors.push({
+      key: 'DATABASE_URL',
+      message: `DATABASE_URL must be a valid URL for APP_ENV=${appEnv}.`,
+    });
+  } else if (parsedDatabaseUrl && isLocalDatabaseUrl(parsedDatabaseUrl)) {
     errors.push({
       key: 'DATABASE_URL',
       message: `DATABASE_URL must not point to a local host for APP_ENV=${appEnv}.`,
@@ -135,14 +136,67 @@ function parseUrl(value) {
   }
 }
 
-function isLocalDatabaseUrl(value) {
-  const url = parseUrl(value);
+function isLocalDatabaseUrl(url) {
+  return isLocalDatabaseHostname(url.hostname);
+}
 
-  if (!url) {
+function isLocalDatabaseHostname(hostname) {
+  const normalized = normalizeHostname(hostname);
+
+  if (normalized === 'localhost' || normalized.endsWith('.localhost')) {
+    return true;
+  }
+
+  if (normalized === '0.0.0.0' || normalized === '::1') {
+    return true;
+  }
+
+  if (isLoopbackIpv4(normalized)) {
+    return true;
+  }
+
+  const mappedIpv4 = parseMappedIpv6ToIpv4(normalized);
+  return mappedIpv4 ? isLoopbackIpv4(mappedIpv4) : false;
+}
+
+function normalizeHostname(hostname) {
+  return hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
+}
+
+function isLoopbackIpv4(hostname) {
+  if (isIP(hostname) !== 4) {
     return false;
   }
 
-  return localDatabaseHosts.has(url.hostname.toLowerCase());
+  return Number.parseInt(hostname.split('.', 1)[0], 10) === 127;
+}
+
+function parseMappedIpv6ToIpv4(hostname) {
+  if (!hostname.startsWith('::ffff:')) {
+    return null;
+  }
+
+  const tail = hostname.slice('::ffff:'.length);
+
+  if (isIP(tail) === 4) {
+    return tail;
+  }
+
+  const segments = tail.split(':').map((segment) => Number.parseInt(segment, 16));
+
+  if (
+    segments.length !== 2 ||
+    segments.some((segment) => Number.isNaN(segment) || segment < 0 || segment > 0xffff)
+  ) {
+    return null;
+  }
+
+  return [
+    segments[0] >> 8,
+    segments[0] & 0xff,
+    segments[1] >> 8,
+    segments[1] & 0xff,
+  ].join('.');
 }
 
 function usesExampleHostname(url) {
@@ -179,6 +233,8 @@ function runCli() {
   console.log(`Loaded env files: ${formatLoadedFiles(rootDir, loadedFiles)}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+const cliEntryPath = process.argv[1];
+
+if (cliEntryPath && import.meta.url === pathToFileURL(path.resolve(cliEntryPath)).href) {
   runCli();
 }
