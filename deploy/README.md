@@ -94,6 +94,22 @@ Wait for the database to become healthy:
 docker compose -f deploy/docker-compose.example.yml ps
 ```
 
+## PostgreSQL 18 Volume Path
+
+`deploy/docker-compose.example.yml` uses `postgres:18` and mounts the database
+volume at `/var/lib/postgresql`. PostgreSQL 18 stores `PGDATA` below that parent
+directory, so do not change the mount back to the older
+`/var/lib/postgresql/data` path unless you also downgrade the image and verify
+the storage layout.
+
+If you already started an earlier copy of this skeleton with the old
+`/var/lib/postgresql/data` mount, treat the next deploy as a storage layout
+change. Back up or dump the existing database before changing the compose file.
+If the old rehearsal data is disposable, remove the old test volume and let
+Compose create a fresh one; if it contains data you need, restore from a dump
+into the new PostgreSQL 18 layout instead of assuming the named volume already
+contains the cluster.
+
 ## Run Database Migrations
 
 Run migrations before sending traffic to the API:
