@@ -6,6 +6,7 @@ import { resolveConfig, type AppConfig } from './config.js';
 import { ensureDatabaseIsMigrated } from './database/migrations.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
+import { AMapReverseGeocodeClient } from './modules/location/amap.js';
 import { registerLocationRoutes } from './modules/location/routes.js';
 import { LocationRealtimeHub } from './modules/location/realtime.js';
 import { LocationService } from './modules/location/service.js';
@@ -23,7 +24,11 @@ export function buildApp(configOverrides: Partial<AppConfig> = {}) {
   });
   const authService = new AuthService(pool, config);
   const realtimeHub = new LocationRealtimeHub();
-  const locationService = new LocationService(pool, realtimeHub);
+  const locationService = new LocationService(
+    pool,
+    realtimeHub,
+    new AMapReverseGeocodeClient(config.amapWebServiceKey),
+  );
   const pairingService = new PairingService(pool, {
     publishSharingState: (sharingState) => {
       realtimeHub.publishSharingState(sharingState);

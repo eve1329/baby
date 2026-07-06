@@ -34,6 +34,13 @@ const labelSchema = {
   minLength: 1,
 } as const;
 
+const nullableStringSchema = {
+  anyOf: [
+    { type: 'string' },
+    { type: 'null' },
+  ],
+} as const;
+
 const placeIdParamSchema = {
   type: 'object',
   required: ['placeId'],
@@ -89,6 +96,50 @@ export const updateLocationPlaceRequestSchema = {
 } as const;
 
 export const locationPlaceParamsSchema = placeIdParamSchema;
+
+export const locationReverseGeocodeQuerySchema = {
+  type: 'object',
+  required: ['latitude', 'longitude'],
+  additionalProperties: false,
+  properties: {
+    latitude: latitudeSchema,
+    longitude: longitudeSchema,
+  },
+} as const;
+
+export const locationReverseGeocodeResponseSchema = {
+  type: 'object',
+  required: [
+    'provider',
+    'formattedAddress',
+    'country',
+    'province',
+    'city',
+    'district',
+    'township',
+    'adcode',
+    'neighborhood',
+    'building',
+  ],
+  properties: {
+    provider: {
+      type: 'string',
+      const: 'amap',
+    },
+    formattedAddress: {
+      type: 'string',
+      minLength: 1,
+    },
+    country: nullableStringSchema,
+    province: nullableStringSchema,
+    city: nullableStringSchema,
+    district: nullableStringSchema,
+    township: nullableStringSchema,
+    adcode: nullableStringSchema,
+    neighborhood: nullableStringSchema,
+    building: nullableStringSchema,
+  },
+} as const;
 
 export const locationPlaceResponseSchema = {
   type: 'object',
