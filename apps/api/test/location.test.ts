@@ -337,6 +337,28 @@ describe('location sync and history flows', () => {
     });
   });
 
+  it('returns a controlled 502 when AMap returns a null payload', async () => {
+    const { viewer } = await createSharedPair(app);
+
+    mockedFetch.mockResolvedValue(new Response('null', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    }));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/location/reverse-geocode?latitude=31.2304&longitude=121.4737',
+      headers: bearer(viewer.accessToken),
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toEqual({
+      message: 'AMap reverse geocoding is unavailable right now.',
+    });
+  });
+
   it.each([
     {
       caseName: 'an array-valued address component',

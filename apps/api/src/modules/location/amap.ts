@@ -11,23 +11,6 @@ export class LocationServiceError extends Error {
 
 type FetchLike = typeof fetch;
 
-type AMapReverseGeocodePayload = {
-  status?: string;
-  regeocode?: {
-    formatted_address?: string;
-    addressComponent?: {
-      country?: string;
-      province?: string;
-      city?: string | string[];
-      district?: string;
-      township?: string;
-      adcode?: string;
-      neighborhood?: { name?: string };
-      building?: { name?: string };
-    };
-  };
-};
-
 const unavailableMessage = 'AMap reverse geocoding is unavailable right now.';
 
 export class AMapReverseGeocodeClient {
@@ -68,19 +51,21 @@ export class AMapReverseGeocodeClient {
       throw unavailableError();
     }
 
-    let payload: AMapReverseGeocodePayload;
+    let payload: unknown;
 
     try {
-      payload = await response.json() as AMapReverseGeocodePayload;
+      payload = await response.json() as unknown;
     } catch {
       throw unavailableError();
     }
 
-    if (payload.status !== '1') {
+    const payloadRecord = readRecord(payload);
+
+    if (payloadRecord.status !== '1') {
       throw unavailableError();
     }
 
-    const regeocode = readRecord(payload.regeocode);
+    const regeocode = readRecord(payloadRecord.regeocode);
     const component = readOptionalRecord(regeocode.addressComponent) ?? {};
 
     return {
