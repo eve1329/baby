@@ -65,7 +65,7 @@ export function buildApp(configOverrides: Partial<AppConfig> = {}) {
     locationService.stopCleanupScheduler();
     await pool.end();
   });
-  app.register(registerHealthRoutes);
+  app.register(registerHealthRoutes, { pool });
   app.register(async (instance) => {
     await registerAuthRoutes(instance, authService);
   });
