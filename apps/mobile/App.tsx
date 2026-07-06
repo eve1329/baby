@@ -30,6 +30,7 @@ import type {
   LocationPlaceSummary,
   LocationPointSummary,
   LocationReminderEventSummary,
+  LocationReverseGeocodeResponse,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
   PairingInvitationListResponse,
@@ -67,6 +68,7 @@ type ProtectedSurfaceProps = {
   isSubmittingInvite: boolean;
   lastUploadedSelfLocation: LocationPointSummary | null;
   latestLocation: PartnerLatestLocationResponse | null;
+  latestLocationAddress: LocationReverseGeocodeResponse | null;
   locationError: string | null;
   locationHistory: PartnerLocationHistoryResponse | null;
   locationPlaces: LocationPlaceSummary[];
@@ -599,6 +601,7 @@ function AppContent() {
     isLoadingLatest,
     lastUploadedSelfLocation,
     latestLocation,
+    latestLocationAddress,
     locationError,
     locationHistory,
     locationPlaces,
@@ -737,6 +740,7 @@ function AppContent() {
               isSubmittingInvite,
               lastUploadedSelfLocation,
               latestLocation,
+              latestLocationAddress,
               locationError,
               locationHistory,
               locationPlaces,
@@ -914,6 +918,7 @@ function renderProtectedSurface({
   isSubmittingInvite,
   lastUploadedSelfLocation,
   latestLocation,
+  latestLocationAddress,
   locationError,
   locationHistory,
   locationPlaces,
@@ -966,6 +971,11 @@ function renderProtectedSurface({
             <Text style={[styles.body, bodyStyle]} testID="home-freshness-text">
               {getHomeFreshnessCopy(latestPoint, partnerSharing, freshnessNow)}
             </Text>
+            {latestLocationAddress ? (
+              <Text style={[styles.body, bodyStyle]} testID="home-address-text">
+                {latestLocationAddress.formattedAddress}
+              </Text>
+            ) : null}
             <Text style={[styles.metaText, bodyStyle]}>
               {getHomeMapSupportCopy(latestPoint, partnerSharing, activePairing.partner.email)}
             </Text>
@@ -1348,6 +1358,11 @@ function renderProtectedSurface({
               <Text style={[styles.metaText, bodyStyle]} testID="latest-location-updated-at">
                 Last updated {formatFreshness(latestLocation.latestLocation.capturedAt, freshnessNow)}
               </Text>
+              {latestLocationAddress ? (
+                <Text style={[styles.metaText, bodyStyle]} testID="latest-location-address">
+                  {latestLocationAddress.formattedAddress}
+                </Text>
+              ) : null}
               <Text style={[styles.metaText, bodyStyle]}>
                 Captured at {formatTimestamp(latestLocation.latestLocation.capturedAt)} · Source:{' '}
                 {formatLocationSource(latestLocation.latestLocation.source)}

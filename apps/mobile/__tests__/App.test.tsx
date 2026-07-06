@@ -20,6 +20,7 @@ import type {
   LocationPlaceSummary,
   LocationPointSummary,
   LocationReminderEventSummary,
+  LocationReverseGeocodeResponse,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
   PairingInvitationListResponse,
@@ -84,6 +85,7 @@ function createLocationSharingState(
     isStreamConnected: true,
     lastUploadedSelfLocation: null,
     latestLocation: null,
+    latestLocationAddress: null,
     locationError: null,
     locationHistory: null,
     locationPlaces: [],
@@ -417,6 +419,103 @@ test('renders the latest shared location with freshness and timestamps when the 
   );
 });
 
+test('shows the resolved AMap address in the map-first home summary and latest tab', async () => {
+  const selfUser = createUser('self@example.com', 'user-self');
+  const partnerUser = createUser('partner@example.com', 'user-partner');
+  const pairing = createPairing(partnerUser);
+  const session = createSession({ pairing, user: selfUser });
+  const sharingState = createSharingState({
+    pairing,
+    partnerStatus: 'enabled',
+    partnerUser,
+    selfStatus: 'enabled',
+    selfUser,
+  });
+  const latestPoint = createLocationPoint({
+    capturedAt: laterTimestamp,
+    id: 'latest-location',
+    latitude: 39.9042,
+    longitude: 116.4074,
+    source: 'debug',
+  });
+  const resolvedAddress: LocationReverseGeocodeResponse = {
+    provider: 'amap',
+    formattedAddress: '上海市黄浦区外滩',
+    country: '中国',
+    province: '上海市',
+    city: null,
+    district: '黄浦区',
+    township: null,
+    adcode: '310101',
+    neighborhood: '外滩',
+    building: null,
+  };
+  const controller = buildApiController({
+    session,
+    sharingState,
+  });
+
+  mockedLoadStoredSession.mockResolvedValue(session);
+  mockedUseLocationSharing.mockImplementation(() =>
+    createLocationSharingState({
+      latestLocation: createLatestLocationResponse({
+        latestLocation: latestPoint,
+        pairing,
+        partnerUser,
+      }),
+      latestLocationAddress: resolvedAddress,
+    }),
+  );
+
+  const renderer = await renderApp(controller.api);
+
+  expect(await textByTestId(renderer, 'home-address-text')).toContain('上海市黄浦区外滩');
+
+  await press(renderer, 'protected-tab-latest');
+  expect(await textByTestId(renderer, 'latest-location-address')).toContain('上海市黄浦区外滩');
+});
+
+test('keeps the existing location copy when no resolved address is available', async () => {
+  const selfUser = createUser('self@example.com', 'user-self');
+  const partnerUser = createUser('partner@example.com', 'user-partner');
+  const pairing = createPairing(partnerUser);
+  const session = createSession({ pairing, user: selfUser });
+  const sharingState = createSharingState({
+    pairing,
+    partnerStatus: 'enabled',
+    partnerUser,
+    selfStatus: 'enabled',
+    selfUser,
+  });
+  const controller = buildApiController({
+    session,
+    sharingState,
+  });
+
+  mockedLoadStoredSession.mockResolvedValue(session);
+  mockedUseLocationSharing.mockImplementation(() =>
+    createLocationSharingState({
+      latestLocation: createLatestLocationResponse({
+        latestLocation: createLocationPoint({
+          capturedAt: laterTimestamp,
+          id: 'latest-location',
+          latitude: 39.9042,
+          longitude: 116.4074,
+          source: 'debug',
+        }),
+        pairing,
+        partnerUser,
+      }),
+      latestLocationAddress: null,
+    }),
+  );
+
+  const renderer = await renderApp(controller.api);
+
+  expect(await hasTestId(renderer, 'home-address-text')).toBe(false);
+  expect(await textByTestId(renderer, 'home-freshness-text')).toContain('Last update');
+});
+
 test('shows a map-first home summary with freshness, places, reminders, and location copy', async () => {
   const selfUser = createUser('self@example.com', 'user-self');
   const partnerUser = createUser('partner@example.com', 'user-partner');
@@ -564,6 +663,7 @@ function buildApiController({
     pauseSharing: jest.fn(),
     refresh: jest.fn(async () => currentSession),
     register: jest.fn(async () => currentSession),
+    reverseGeocodeLocation: jest.fn(),
     revokeSharing: jest.fn(),
   };
 

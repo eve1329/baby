@@ -12,6 +12,7 @@ import type {
   LocationPlaceSummary,
   LocationPointSummary,
   LocationReminderEventSummary,
+  LocationReverseGeocodeResponse,
   LocationStreamEvent,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
@@ -49,6 +50,7 @@ type UseLocationSharingResult = {
   isStreamConnected: boolean;
   lastUploadedSelfLocation: LocationPointSummary | null;
   latestLocation: PartnerLatestLocationResponse | null;
+  latestLocationAddress: LocationReverseGeocodeResponse | null;
   locationError: string | null;
   locationHistory: PartnerLocationHistoryResponse | null;
   locationPlaces: LocationPlaceSummary[];
@@ -77,9 +79,12 @@ export function useLocationSharing({
   const reconnectAttemptRef = useRef(0);
   const currentStreamTokenRef = useRef<string | null>(null);
   const appStateRef = useRef(AppState.currentState);
+  const latestReverseGeocodeIdRef = useRef<string | null>(null);
 
   const [latestLocation, setLatestLocation] =
     useState<PartnerLatestLocationResponse | null>(null);
+  const [latestLocationAddress, setLatestLocationAddress] =
+    useState<LocationReverseGeocodeResponse | null>(null);
   const [locationHistory, setLocationHistory] =
     useState<PartnerLocationHistoryResponse | null>(null);
   const [locationPlaces, setLocationPlaces] = useState<LocationPlaceSummary[]>([]);
@@ -240,6 +245,43 @@ export function useLocationSharing({
       setIsLoadingLatest(false);
     }
   }, [api]);
+
+  useEffect(() => {
+    const currentSession = sessionRef.current;
+    const latestPoint = latestLocation?.latestLocation;
+
+    if (!currentSession || !latestPoint) {
+      latestReverseGeocodeIdRef.current = null;
+      setLatestLocationAddress(null);
+      return;
+    }
+
+    if (latestReverseGeocodeIdRef.current === latestPoint.id) {
+      return;
+    }
+
+    latestReverseGeocodeIdRef.current = latestPoint.id;
+    setLatestLocationAddress(null);
+    let isCancelled = false;
+
+    api.reverseGeocodeLocation(
+      currentSession.accessToken,
+      latestPoint.latitude,
+      latestPoint.longitude,
+    ).then((address) => {
+      if (!isCancelled) {
+        setLatestLocationAddress(address);
+      }
+    }).catch(() => {
+      if (!isCancelled) {
+        setLatestLocationAddress(null);
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [api, latestLocation]);
 
   const loadLocationHistory = useCallback(async () => {
     const currentSession = sessionRef.current;
@@ -781,6 +823,7 @@ export function useLocationSharing({
     isStreamConnected: streamStatus === 'connected',
     lastUploadedSelfLocation,
     latestLocation,
+    latestLocationAddress,
     locationError,
     locationHistory,
     locationPlaces,

@@ -5,9 +5,10 @@ import type {
   AuthSuccessResponse,
   LocationPlacesResponse,
   LocationReminderEventsResponse,
+  LocationReverseGeocodeResponse,
+  CreatePairingInvitationResponse,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
-  CreatePairingInvitationResponse,
   PairingActiveResponse,
   PairingInvitationListResponse,
   PairingInvitationSummary,
@@ -221,6 +222,26 @@ export function createAuthApi(options: {
           Authorization: `Bearer ${accessToken}`,
         },
       });
+    },
+    reverseGeocodeLocation(
+      accessToken: string,
+      latitude: number,
+      longitude: number,
+    ) {
+      const query = new URLSearchParams({
+        latitude: String(latitude),
+        longitude: String(longitude),
+      });
+
+      return request<LocationReverseGeocodeResponse>(
+        `/location/reverse-geocode?${query.toString()}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        },
+      );
     },
   };
 }
