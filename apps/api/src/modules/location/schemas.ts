@@ -3,6 +3,7 @@ import {
   latestPartnerLocationResponseSchema,
   locationPlaceSummarySchema,
   locationReminderEventSummarySchema,
+  locationReverseGeocodeResponseSchema,
   partnerLocationHistoryResponseSchema,
   uploadLocationSampleRequestSchema,
   uploadLocationSampleResponseSchema,
@@ -32,13 +33,6 @@ const booleanSchema = {
 const labelSchema = {
   type: 'string',
   minLength: 1,
-} as const;
-
-const nullableStringSchema = {
-  anyOf: [
-    { type: 'string' },
-    { type: 'null' },
-  ],
 } as const;
 
 const placeIdParamSchema = {
@@ -107,40 +101,6 @@ export const locationReverseGeocodeQuerySchema = {
   },
 } as const;
 
-export const locationReverseGeocodeResponseSchema = {
-  type: 'object',
-  required: [
-    'provider',
-    'formattedAddress',
-    'country',
-    'province',
-    'city',
-    'district',
-    'township',
-    'adcode',
-    'neighborhood',
-    'building',
-  ],
-  properties: {
-    provider: {
-      type: 'string',
-      const: 'amap',
-    },
-    formattedAddress: {
-      type: 'string',
-      minLength: 1,
-    },
-    country: nullableStringSchema,
-    province: nullableStringSchema,
-    city: nullableStringSchema,
-    district: nullableStringSchema,
-    township: nullableStringSchema,
-    adcode: nullableStringSchema,
-    neighborhood: nullableStringSchema,
-    building: nullableStringSchema,
-  },
-} as const;
-
 export const locationPlaceResponseSchema = {
   type: 'object',
   required: ['place'],
@@ -175,6 +135,7 @@ export {
   latestPartnerLocationResponseSchema,
   locationPlaceSummarySchema,
   locationReminderEventSummarySchema,
+  locationReverseGeocodeResponseSchema,
   partnerLocationHistoryResponseSchema,
   uploadLocationSampleRequestSchema,
   uploadLocationSampleResponseSchema,
