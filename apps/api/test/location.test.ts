@@ -337,6 +337,57 @@ describe('location sync and history flows', () => {
     });
   });
 
+  it.each([
+    {
+      caseName: 'an array-valued address component',
+      payload: {
+        status: '1',
+        info: 'OK',
+        regeocode: {
+          formatted_address: '上海市黄浦区外滩',
+          addressComponent: [],
+        },
+      },
+    },
+    {
+      caseName: 'an array-valued neighborhood object',
+      payload: {
+        status: '1',
+        info: 'OK',
+        regeocode: {
+          formatted_address: '上海市黄浦区外滩',
+          addressComponent: {
+            country: '中国',
+            neighborhood: [],
+          },
+        },
+      },
+    },
+  ])(
+    'returns a controlled 502 when AMap returns %s',
+    async ({ payload }) => {
+      const { viewer } = await createSharedPair(app);
+
+      mockedFetch.mockResolvedValue(new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }));
+
+      const response = await app.inject({
+        method: 'GET',
+        url: '/location/reverse-geocode?latitude=31.2304&longitude=121.4737',
+        headers: bearer(viewer.accessToken),
+      });
+
+      expect(response.statusCode).toBe(502);
+      expect(response.json()).toEqual({
+        message: 'AMap reverse geocoding is unavailable right now.',
+      });
+    },
+  );
+
   it('returns a controlled error when the AMap key is missing', async () => {
     const appWithoutKey = buildApp({
       amapWebServiceKey: null,
