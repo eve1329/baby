@@ -79,6 +79,19 @@ export type PartnerLocationHistoryResponse = {
   serverTime: string;
 };
 
+export type LocationReverseGeocodeResponse = {
+  provider: 'amap';
+  formattedAddress: string;
+  country: string | null;
+  province: string | null;
+  city: string | null;
+  district: string | null;
+  township: string | null;
+  adcode: string | null;
+  neighborhood: string | null;
+  building: string | null;
+};
+
 export type PartnerLocationUpdatedEvent = {
   type: 'partner-location-updated';
   pairingId: string;
@@ -135,6 +148,13 @@ const positiveIntegerSchema = {
 const nullableLocationNumberSchema = {
   anyOf: [
     locationNumberSchema,
+    { type: 'null' },
+  ],
+} as const;
+
+const nullableStringSchema = {
+  anyOf: [
+    { type: 'string' },
     { type: 'null' },
   ],
 } as const;
@@ -318,6 +338,40 @@ export const partnerLocationHistoryResponseSchema = {
     },
     windowStart: dateTimeSchema,
     serverTime: dateTimeSchema,
+  },
+} as const;
+
+export const locationReverseGeocodeResponseSchema = {
+  type: 'object',
+  required: [
+    'provider',
+    'formattedAddress',
+    'country',
+    'province',
+    'city',
+    'district',
+    'township',
+    'adcode',
+    'neighborhood',
+    'building',
+  ],
+  properties: {
+    provider: {
+      type: 'string',
+      const: 'amap',
+    },
+    formattedAddress: {
+      type: 'string',
+      minLength: 1,
+    },
+    country: nullableStringSchema,
+    province: nullableStringSchema,
+    city: nullableStringSchema,
+    district: nullableStringSchema,
+    township: nullableStringSchema,
+    adcode: nullableStringSchema,
+    neighborhood: nullableStringSchema,
+    building: nullableStringSchema,
   },
 } as const;
 

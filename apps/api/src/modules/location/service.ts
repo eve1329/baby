@@ -3,6 +3,7 @@ import type {
   LocationPlaceKind,
   LocationPlaceSummary,
   LocationPointSummary,
+  LocationReverseGeocodeResponse,
   LocationReminderEventKind,
   LocationReminderEventSummary,
   PartnerLatestLocationResponse,
@@ -17,6 +18,7 @@ import {
   type Queryable,
   type SharingContextRow,
 } from '../pairing/service.js';
+import { AMapReverseGeocodeClient } from './amap.js';
 import type { LocationRealtimeHub } from './realtime.js';
 
 type LocationPointRow = {
@@ -81,6 +83,7 @@ export class LocationService {
   constructor(
     private readonly pool: Pool,
     private readonly realtimeHub: LocationRealtimeHub,
+    private readonly amapClient: AMapReverseGeocodeClient,
   ) {}
 
   startCleanupScheduler() {
@@ -441,6 +444,15 @@ export class LocationService {
       sharingStatus: context.partner_status,
       windowStart: windowStart.toISOString(),
     };
+  }
+
+  async reverseGeocodeLocation(
+    userId: string,
+    latitude: number,
+    longitude: number,
+  ): Promise<LocationReverseGeocodeResponse> {
+    await requireSharingContext(this.pool, userId);
+    return await this.amapClient.reverseGeocode(latitude, longitude);
   }
 
   async cleanupExpiredLocations(queryable: Queryable = this.pool) {

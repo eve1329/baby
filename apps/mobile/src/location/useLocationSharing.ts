@@ -12,6 +12,7 @@ import type {
   LocationPlaceSummary,
   LocationPointSummary,
   LocationReminderEventSummary,
+  LocationReverseGeocodeResponse,
   LocationStreamEvent,
   PartnerLatestLocationResponse,
   PartnerLocationHistoryResponse,
@@ -19,6 +20,7 @@ import type {
 } from '@baby/shared';
 import { createAuthApi } from '../auth/api';
 import type { AuthSuccessResponse } from '../auth/types';
+import { resolveWsBaseUrl } from '../config/runtime';
 import {
   PendingLocationUploadQueue,
   type PendingLocationUpload,
@@ -27,9 +29,6 @@ import {
   loadPendingLocationUploads,
   savePendingLocationUploads,
 } from './storage';
-
-const iosWsBaseUrl = 'ws://127.0.0.1:3110';
-const androidWsBaseUrl = 'ws://10.0.2.2:3110';
 
 type UseLocationSharingParams = {
   api: ReturnType<typeof createAuthApi>;
@@ -51,6 +50,7 @@ type UseLocationSharingResult = {
   isStreamConnected: boolean;
   lastUploadedSelfLocation: LocationPointSummary | null;
   latestLocation: PartnerLatestLocationResponse | null;
+  latestLocationAddress: LocationReverseGeocodeResponse | null;
   locationError: string | null;
   locationHistory: PartnerLocationHistoryResponse | null;
   locationPlaces: LocationPlaceSummary[];
@@ -59,6 +59,11 @@ type UseLocationSharingResult = {
   refreshLocationState: () => Promise<void>;
   reminderEvents: LocationReminderEventSummary[];
   streamStatusText: string;
+};
+
+type LatestLocationAddressState = {
+  address: LocationReverseGeocodeResponse;
+  locationId: string;
 };
 
 export function useLocationSharing({
@@ -79,9 +84,12 @@ export function useLocationSharing({
   const reconnectAttemptRef = useRef(0);
   const currentStreamTokenRef = useRef<string | null>(null);
   const appStateRef = useRef(AppState.currentState);
+  const activeReverseGeocodeIdRef = useRef<string | null>(null);
 
   const [latestLocation, setLatestLocation] =
     useState<PartnerLatestLocationResponse | null>(null);
+  const [latestLocationAddressState, setLatestLocationAddressState] =
+    useState<LatestLocationAddressState | null>(null);
   const [locationHistory, setLocationHistory] =
     useState<PartnerLocationHistoryResponse | null>(null);
   const [locationPlaces, setLocationPlaces] = useState<LocationPlaceSummary[]>([]);
@@ -97,6 +105,11 @@ export function useLocationSharing({
   const [streamStatus, setStreamStatus] = useState<
     'disconnected' | 'connecting' | 'connected'
   >('disconnected');
+  const latestLocationId = latestLocation?.latestLocation?.id ?? null;
+  const latestLocationAddress =
+    latestLocationAddressState?.locationId === latestLocationId
+      ? latestLocationAddressState.address
+      : null;
 
   useEffect(() => {
     sessionRef.current = session;
@@ -242,6 +255,58 @@ export function useLocationSharing({
       setIsLoadingLatest(false);
     }
   }, [api]);
+
+  useEffect(() => {
+    const currentSession = sessionRef.current;
+    const latestPoint = latestLocation?.latestLocation;
+
+    if (!currentSession || !latestPoint) {
+      activeReverseGeocodeIdRef.current = null;
+      setLatestLocationAddressState(null);
+      return;
+    }
+
+    if (
+      latestLocationAddressState?.locationId === latestPoint.id ||
+      activeReverseGeocodeIdRef.current === latestPoint.id
+    ) {
+      return;
+    }
+
+    activeReverseGeocodeIdRef.current = latestPoint.id;
+    setLatestLocationAddressState(null);
+    let isCancelled = false;
+
+    api.reverseGeocodeLocation(
+      currentSession.accessToken,
+      latestPoint.latitude,
+      latestPoint.longitude,
+    ).then((address) => {
+      if (!isCancelled) {
+        activeReverseGeocodeIdRef.current = null;
+        setLatestLocationAddressState({
+          address,
+          locationId: latestPoint.id,
+        });
+      }
+    }).catch((error) => {
+      if (!isCancelled) {
+        activeReverseGeocodeIdRef.current = null;
+        setLatestLocationAddressState(null);
+        authErrorHandlerRef.current(
+          error,
+          'Unable to resolve the latest partner address right now.',
+        ).catch(() => undefined);
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+      if (activeReverseGeocodeIdRef.current === latestPoint.id) {
+        activeReverseGeocodeIdRef.current = null;
+      }
+    };
+  }, [api, latestLocation]);
 
   const loadLocationHistory = useCallback(async () => {
     const currentSession = sessionRef.current;
@@ -627,7 +692,7 @@ export function useLocationSharing({
     setStreamStatus('connecting');
     currentStreamTokenRef.current = currentSession.accessToken;
 
-    const baseUrl = Platform.OS === 'android' ? androidWsBaseUrl : iosWsBaseUrl;
+    const baseUrl = resolveWsBaseUrl();
     const socket = new WebSocket(
       `${baseUrl}/location/stream?accessToken=${encodeURIComponent(currentSession.accessToken)}`,
     );
@@ -783,6 +848,7 @@ export function useLocationSharing({
     isStreamConnected: streamStatus === 'connected',
     lastUploadedSelfLocation,
     latestLocation,
+    latestLocationAddress,
     locationError,
     locationHistory,
     locationPlaces,

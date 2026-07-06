@@ -4,6 +4,7 @@ export type AppConfig = {
   tokenSecret: string;
   accessTokenTtlSeconds: number;
   refreshSessionTtlDays: number;
+  amapWebServiceKey: string | null;
 };
 
 export type AppEnvironment = 'dev' | 'staging' | 'production';
@@ -21,6 +22,10 @@ const placeholderTokenSecrets = new Set([
 export function resolveConfig(
   overrides: Partial<AppConfig> = {},
 ): AppConfig {
+  const amapWebServiceKey =
+    Object.prototype.hasOwnProperty.call(overrides, 'amapWebServiceKey')
+      ? overrides.amapWebServiceKey
+      : process.env.AMAP_WEB_SERVICE_KEY;
   const config: AppConfig = {
     environment: resolveEnvironment(overrides.environment ?? process.env.APP_ENV),
     databaseUrl:
@@ -43,6 +48,7 @@ export function resolveConfig(
         process.env.AUTH_REFRESH_SESSION_TTL_DAYS,
         defaultRefreshSessionTtlDays,
       ),
+    amapWebServiceKey: readOptionalString(amapWebServiceKey),
   };
 
   validateConfig(config);
@@ -62,6 +68,11 @@ function readPositiveInteger(value: string | undefined, fallback: number) {
   }
 
   return parsed;
+}
+
+function readOptionalString(value: string | null | undefined) {
+  const normalized = value?.trim();
+  return normalized ? normalized : null;
 }
 
 function resolveEnvironment(value: string | undefined): AppEnvironment {

@@ -3,13 +3,20 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "android": "react-native run-android",
-    "build": "node ../../scripts/build-mobile.mjs",
-    "ios": "react-native run-ios",
-    "lint": "eslint .",
-    "start": "react-native start",
-    "test": "jest --runInBand",
-    "typecheck": "tsc --noEmit"
+    "android": "node ../../scripts/run-mobile-command.mjs android:raw",
+    "android:raw": "react-native run-android",
+    "build": "node ../../scripts/run-mobile-command.mjs build:raw",
+    "build:raw": "node ../../scripts/build-mobile.mjs",
+    "ios": "node ../../scripts/run-mobile-command.mjs ios:raw",
+    "ios:raw": "react-native run-ios",
+    "lint": "node ../../scripts/run-mobile-command.mjs lint:raw",
+    "lint:raw": "eslint .",
+    "start": "node ../../scripts/run-mobile-command.mjs start:raw",
+    "start:raw": "react-native start",
+    "test": "node ../../scripts/run-mobile-command.mjs test:raw",
+    "test:raw": "jest --runInBand",
+    "typecheck": "node ../../scripts/run-mobile-command.mjs typecheck:raw",
+    "typecheck:raw": "tsc --noEmit"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^3.1.0",

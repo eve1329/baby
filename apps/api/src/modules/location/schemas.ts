@@ -3,6 +3,7 @@ import {
   latestPartnerLocationResponseSchema,
   locationPlaceSummarySchema,
   locationReminderEventSummarySchema,
+  locationReverseGeocodeResponseSchema,
   partnerLocationHistoryResponseSchema,
   uploadLocationSampleRequestSchema,
   uploadLocationSampleResponseSchema,
@@ -90,6 +91,16 @@ export const updateLocationPlaceRequestSchema = {
 
 export const locationPlaceParamsSchema = placeIdParamSchema;
 
+export const locationReverseGeocodeQuerySchema = {
+  type: 'object',
+  required: ['latitude', 'longitude'],
+  additionalProperties: false,
+  properties: {
+    latitude: latitudeSchema,
+    longitude: longitudeSchema,
+  },
+} as const;
+
 export const locationPlaceResponseSchema = {
   type: 'object',
   required: ['place'],
@@ -124,6 +135,7 @@ export {
   latestPartnerLocationResponseSchema,
   locationPlaceSummarySchema,
   locationReminderEventSummarySchema,
+  locationReverseGeocodeResponseSchema,
   partnerLocationHistoryResponseSchema,
   uploadLocationSampleRequestSchema,
   uploadLocationSampleResponseSchema,

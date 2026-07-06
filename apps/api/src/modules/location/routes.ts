@@ -7,6 +7,7 @@ import { authErrorResponseSchema } from '../auth/schemas.js';
 import { AuthError, type AuthService } from '../auth/service.js';
 import { requireSession, sendAuthError } from '../auth/http.js';
 import { PairingError } from '../pairing/service.js';
+import { LocationServiceError } from './amap.js';
 import { LocationRealtimeHub } from './realtime.js';
 import {
   createLocationPlaceRequestSchema,
@@ -15,6 +16,8 @@ import {
   locationPlaceResponseSchema,
   locationPlacesResponseSchema,
   locationReminderEventsResponseSchema,
+  locationReverseGeocodeQuerySchema,
+  locationReverseGeocodeResponseSchema,
   partnerLocationHistoryResponseSchema,
   updateLocationPlaceRequestSchema,
   uploadLocationSampleRequestSchema,
@@ -38,6 +41,11 @@ type UpdateLocationPlaceBody = Partial<CreateLocationPlaceBody>;
 
 type LocationPlaceParams = {
   placeId: string;
+};
+
+type LocationReverseGeocodeQuery = {
+  latitude: number;
+  longitude: number;
 };
 
 const errorResponseSchema = authErrorResponseSchema;
@@ -269,6 +277,35 @@ export async function registerLocationRoutes(
     }
   });
 
+  app.get<{ Querystring: LocationReverseGeocodeQuery }>(
+    '/location/reverse-geocode',
+    {
+      schema: {
+        querystring: locationReverseGeocodeQuerySchema,
+        response: {
+          200: locationReverseGeocodeResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          409: errorResponseSchema,
+          502: errorResponseSchema,
+          503: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const session = await requireSession(request, authService);
+        return await locationService.reverseGeocodeLocation(
+          session.user.id,
+          request.query.latitude,
+          request.query.longitude,
+        );
+      } catch (error) {
+        return sendLocationError(reply, error);
+      }
+    },
+  );
+
   app.get('/location/stream', { websocket: true }, async (
     socket: { close: () => void },
     request,
@@ -314,7 +351,7 @@ function readRealtimeAccessToken(request: FastifyRequest) {
 }
 
 function sendLocationError(reply: FastifyReply, error: unknown) {
-  if (error instanceof PairingError) {
+  if (error instanceof PairingError || error instanceof LocationServiceError) {
     reply.code(error.statusCode);
     return {
       message: error.message,
