@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
 const commands = [
+  ['npm', ['run', 'test:deploy']],
   ['npm', ['run', 'test', '--workspace', '@baby/api']],
   ['npm', ['run', 'test', '--workspace', '@baby/mobile']],
 ];

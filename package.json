@@ -16,6 +16,8 @@
     "mobile:android": "npm run android --workspace @baby/mobile",
     "mobile:ios": "npm run ios --workspace @baby/mobile",
     "mobile:build": "npm run build --workspace @baby/mobile",
+    "deploy:check": "node ./scripts/check-production-readiness.mjs",
+    "test:deploy": "node --test ./scripts/check-production-readiness.test.mjs",
     "lint": "npm run lint --workspace @baby/shared && npm run lint --workspace @baby/api && npm run lint --workspace @baby/mobile",
     "typecheck": "npm run typecheck --workspace @baby/shared && npm run typecheck --workspace @baby/api && npm run typecheck --workspace @baby/mobile",
     "test": "node ./scripts/run-root-tests.mjs",
