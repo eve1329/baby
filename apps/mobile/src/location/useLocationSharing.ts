@@ -61,6 +61,11 @@ type UseLocationSharingResult = {
   streamStatusText: string;
 };
 
+type LatestLocationAddressState = {
+  address: LocationReverseGeocodeResponse;
+  locationId: string;
+};
+
 export function useLocationSharing({
   api,
   session,
@@ -83,8 +88,8 @@ export function useLocationSharing({
 
   const [latestLocation, setLatestLocation] =
     useState<PartnerLatestLocationResponse | null>(null);
-  const [latestLocationAddress, setLatestLocationAddress] =
-    useState<LocationReverseGeocodeResponse | null>(null);
+  const [latestLocationAddressState, setLatestLocationAddressState] =
+    useState<LatestLocationAddressState | null>(null);
   const [locationHistory, setLocationHistory] =
     useState<PartnerLocationHistoryResponse | null>(null);
   const [locationPlaces, setLocationPlaces] = useState<LocationPlaceSummary[]>([]);
@@ -100,6 +105,11 @@ export function useLocationSharing({
   const [streamStatus, setStreamStatus] = useState<
     'disconnected' | 'connecting' | 'connected'
   >('disconnected');
+  const latestLocationId = latestLocation?.latestLocation?.id ?? null;
+  const latestLocationAddress =
+    latestLocationAddressState?.locationId === latestLocationId
+      ? latestLocationAddressState.address
+      : null;
 
   useEffect(() => {
     sessionRef.current = session;
@@ -252,7 +262,7 @@ export function useLocationSharing({
 
     if (!currentSession || !latestPoint) {
       latestReverseGeocodeIdRef.current = null;
-      setLatestLocationAddress(null);
+      setLatestLocationAddressState(null);
       return;
     }
 
@@ -261,7 +271,7 @@ export function useLocationSharing({
     }
 
     latestReverseGeocodeIdRef.current = latestPoint.id;
-    setLatestLocationAddress(null);
+    setLatestLocationAddressState(null);
     let isCancelled = false;
 
     api.reverseGeocodeLocation(
@@ -270,11 +280,18 @@ export function useLocationSharing({
       latestPoint.longitude,
     ).then((address) => {
       if (!isCancelled) {
-        setLatestLocationAddress(address);
+        setLatestLocationAddressState({
+          address,
+          locationId: latestPoint.id,
+        });
       }
-    }).catch(() => {
+    }).catch((error) => {
       if (!isCancelled) {
-        setLatestLocationAddress(null);
+        setLatestLocationAddressState(null);
+        authErrorHandlerRef.current(
+          error,
+          'Unable to resolve the latest partner address right now.',
+        ).catch(() => undefined);
       }
     });
 
