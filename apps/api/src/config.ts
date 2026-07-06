@@ -33,9 +33,10 @@ export function resolveConfig(
       process.env.DATABASE_URL ??
       defaultDatabaseUrl,
     tokenSecret:
-      overrides.tokenSecret ??
-      process.env.AUTH_TOKEN_SECRET ??
-      defaultTokenSecret,
+      readRequiredString(
+        overrides.tokenSecret ?? process.env.AUTH_TOKEN_SECRET,
+        defaultTokenSecret,
+      ),
     accessTokenTtlSeconds:
       overrides.accessTokenTtlSeconds ??
       readPositiveInteger(
@@ -75,6 +76,10 @@ function readOptionalString(value: string | null | undefined) {
   return normalized ? normalized : null;
 }
 
+function readRequiredString(value: string | null | undefined, fallback: string) {
+  return value === undefined || value === null ? fallback : value.trim();
+}
+
 function resolveEnvironment(value: string | undefined): AppEnvironment {
   if (value === 'dev' || value === 'staging' || value === 'production') {
     return value;
@@ -95,6 +100,7 @@ function validateConfig(config: AppConfig) {
   }
 
   if (
+    !config.tokenSecret ||
     config.tokenSecret === defaultTokenSecret ||
     placeholderTokenSecrets.has(config.tokenSecret)
   ) {

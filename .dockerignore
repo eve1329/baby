@@ -22,4 +22,10 @@ tmp/
 coverage/
 .DS_Store
 
+.env
+.env.local
+.env.*.local
+deploy/.env
+deploy/.env.local
+deploy/.env.*.local
 config/environments/*.local.env
