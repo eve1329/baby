@@ -176,6 +176,26 @@ API 在 `staging` 和 `production` 下启动时会检查 `AUTH_TOKEN_SECRET`：
 
 这样可以避免把本地默认密钥带进非开发环境。
 
+## 部署预检
+
+上线或 staging 演练前先运行：
+
+```bash
+APP_ENV=production npm run deploy:check
+```
+
+这个命令会复用 `config/environments/` 的加载顺序，并拒绝以下非 dev 风险配置：
+
+- 仍使用仓库模板里的 auth secret 或 AMap key
+- `DATABASE_URL` 指向 `127.0.0.1`、`localhost`、`0.0.0.0` 或 `::1`
+- mobile API URL 不是 `https://`
+- mobile WebSocket URL 不是 `wss://`
+- mobile URL 仍使用 `example.com`
+
+完整部署骨架见：
+
+- [部署骨架说明](../deploy/README.md)
+
 ## 数据库初始化顺序
 
 API 现在不会在启动时自动建表。
@@ -188,7 +208,7 @@ API 现在不会在启动时自动建表。
 
 更完整的数据库说明见：
 
-- [数据库 Migration 说明](/Users/ming/project/baby/docs/database-migrations.md)
+- [数据库 Migration 说明](database-migrations.md)
 
 ## 相关文件
 
@@ -202,3 +222,5 @@ API 现在不会在启动时自动建表。
 - `apps/api/src/config.ts`
 - `apps/api/src/database/migrations.ts`
 - `apps/api/migrations/0001_initial_schema.sql`
+- `deploy/README.md`
+- `deploy/docker-compose.example.yml`
