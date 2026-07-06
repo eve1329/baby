@@ -244,6 +244,22 @@ describe('location sync and history flows', () => {
       building: null,
     });
     expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    const [requestUrl, requestOptions] = mockedFetch.mock.calls[0] ?? [];
+    const amapUrl = requestUrl instanceof URL
+      ? requestUrl
+      : new URL(String(requestUrl));
+
+    expect(amapUrl.origin).toBe('https://restapi.amap.com');
+    expect(amapUrl.pathname).toBe('/v3/geocode/regeo');
+    expect(amapUrl.searchParams.get('key')).toBe('test-amap-key');
+    expect(amapUrl.searchParams.get('location')).toBe('121.4737,31.2304');
+    expect(amapUrl.searchParams.get('extensions')).toBe('base');
+    expect(requestOptions).toMatchObject({
+      headers: {
+        Accept: 'application/json',
+      },
+    });
   });
 
   it('rejects invalid reverse-geocode coordinates before calling AMap', async () => {
@@ -257,6 +273,68 @@ describe('location sync and history flows', () => {
 
     expect(response.statusCode).toBe(400);
     expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
+  it('returns a controlled 502 when AMap returns malformed truthy payload fields', async () => {
+    const { viewer } = await createSharedPair(app);
+
+    mockedFetch.mockResolvedValue(new Response(JSON.stringify({
+      status: '1',
+      info: 'OK',
+      regeocode: {
+        formatted_address: '上海市黄浦区外滩',
+        addressComponent: {
+          country: 123,
+        },
+      },
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    }));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/location/reverse-geocode?latitude=31.2304&longitude=121.4737',
+      headers: bearer(viewer.accessToken),
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toEqual({
+      message: 'AMap reverse geocoding is unavailable right now.',
+    });
+  });
+
+  it('returns a controlled 502 when AMap returns a blank formatted address', async () => {
+    const { viewer } = await createSharedPair(app);
+
+    mockedFetch.mockResolvedValue(new Response(JSON.stringify({
+      status: '1',
+      info: 'OK',
+      regeocode: {
+        formatted_address: '   ',
+        addressComponent: {
+          country: '中国',
+        },
+      },
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    }));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/location/reverse-geocode?latitude=31.2304&longitude=121.4737',
+      headers: bearer(viewer.accessToken),
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toEqual({
+      message: 'AMap reverse geocoding is unavailable right now.',
+    });
   });
 
   it('returns a controlled error when the AMap key is missing', async () => {

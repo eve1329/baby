@@ -28,6 +28,8 @@ type AMapReverseGeocodePayload = {
   };
 };
 
+const unavailableMessage = 'AMap reverse geocoding is unavailable right now.';
+
 export class AMapReverseGeocodeClient {
   constructor(
     private readonly apiKey: string | null,
@@ -59,17 +61,11 @@ export class AMapReverseGeocodeClient {
         },
       });
     } catch {
-      throw new LocationServiceError(
-        502,
-        'AMap reverse geocoding is unavailable right now.',
-      );
+      throw unavailableError();
     }
 
     if (!response.ok) {
-      throw new LocationServiceError(
-        502,
-        'AMap reverse geocoding is unavailable right now.',
-      );
+      throw unavailableError();
     }
 
     let payload: AMapReverseGeocodePayload;
@@ -77,40 +73,106 @@ export class AMapReverseGeocodeClient {
     try {
       payload = await response.json() as AMapReverseGeocodePayload;
     } catch {
-      throw new LocationServiceError(
-        502,
-        'AMap reverse geocoding is unavailable right now.',
-      );
+      throw unavailableError();
     }
 
-    if (payload.status !== '1' || !payload.regeocode?.formatted_address) {
-      throw new LocationServiceError(
-        502,
-        'AMap reverse geocoding is unavailable right now.',
-      );
+    if (payload.status !== '1') {
+      throw unavailableError();
     }
 
-    const component = payload.regeocode.addressComponent ?? {};
-    const cityValue = Array.isArray(component.city)
-      ? component.city[0]
-      : component.city;
+    const regeocode = readRecord(payload.regeocode);
+    const component = readOptionalRecord(regeocode.addressComponent) ?? {};
 
     return {
       provider: 'amap',
-      formattedAddress: payload.regeocode.formatted_address,
-      country: maybeString(component.country),
-      province: maybeString(component.province),
-      city: maybeString(cityValue),
-      district: maybeString(component.district),
-      township: maybeString(component.township),
-      adcode: maybeString(component.adcode),
-      neighborhood: maybeString(component.neighborhood?.name),
-      building: maybeString(component.building?.name),
+      formattedAddress: readRequiredString(regeocode.formatted_address),
+      country: readOptionalString(component.country),
+      province: readOptionalString(component.province),
+      city: readCity(component.city),
+      district: readOptionalString(component.district),
+      township: readOptionalString(component.township),
+      adcode: readOptionalString(component.adcode),
+      neighborhood: readNamedField(component.neighborhood),
+      building: readNamedField(component.building),
     };
   }
 }
 
-function maybeString(value: string | undefined) {
-  const normalized = value?.trim();
+function unavailableError() {
+  return new LocationServiceError(502, unavailableMessage);
+}
+
+function readRequiredString(value: unknown) {
+  if (typeof value !== 'string') {
+    throw unavailableError();
+  }
+
+  const normalized = value.trim();
+
+  if (!normalized) {
+    throw unavailableError();
+  }
+
+  return normalized;
+}
+
+function readOptionalString(value: unknown) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (typeof value !== 'string') {
+    throw unavailableError();
+  }
+
+  const normalized = value.trim();
   return normalized ? normalized : null;
+}
+
+function readCity(value: unknown) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return null;
+    }
+
+    if (value.some((entry) => typeof entry !== 'string')) {
+      throw unavailableError();
+    }
+
+    return readOptionalString(value[0]);
+  }
+
+  return readOptionalString(value);
+}
+
+function readNamedField(value: unknown) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  return readOptionalString(readRecord(value).name);
+}
+
+function readRecord(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw unavailableError();
+  }
+
+  return value;
+}
+
+function readOptionalRecord(value: unknown) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  return readRecord(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
