@@ -144,6 +144,75 @@ test('does not render a previous address for a newly loaded latest point', async
   });
 });
 
+test('retries reverse geocoding after a same-point refresh cancels the prior request', async () => {
+  const selfUser = createUser('self@example.com', 'user-self');
+  const partnerUser = createUser('partner@example.com', 'user-partner');
+  const pairing = createPairing(partnerUser);
+  const session = createSession({ pairing, user: selfUser });
+  const sharingState = createSharingState({
+    pairing,
+    partnerStatus: 'enabled',
+    partnerUser,
+    selfStatus: 'disabled',
+    selfUser,
+  });
+  const latestPoint = createLocationPoint({
+    id: 'point-a',
+    latitude: 31.2304,
+    longitude: 121.4737,
+    source: 'debug',
+  });
+  const firstReverseGeocode = createDeferred<LocationReverseGeocodeResponse>();
+  const secondReverseGeocode = createDeferred<LocationReverseGeocodeResponse>();
+  const api = createApi({
+    latestLocations: [
+      createLatestLocationResponse({ latestLocation: latestPoint, pairing, partnerUser }),
+      createLatestLocationResponse({ latestLocation: latestPoint, pairing, partnerUser }),
+    ],
+    reverseGeocode: jest
+      .fn()
+      .mockReturnValueOnce(firstReverseGeocode.promise)
+      .mockReturnValueOnce(secondReverseGeocode.promise),
+    sharingState,
+  });
+  const snapshots: HookSnapshot[] = [];
+  const latestResult = { current: null as HookResult | null };
+
+  await renderHookProbe({
+    api,
+    latestResult,
+    onRender: (snapshot) => snapshots.push(snapshot),
+    session,
+    sharingState,
+  });
+
+  await waitForExpect(() => {
+    expect(api.reverseGeocodeLocation).toHaveBeenCalledTimes(1);
+  });
+
+  await act(async () => {
+    await latestResult.current?.refreshLocationState();
+    await flush();
+  });
+
+  await waitForExpect(() => {
+    expect(api.reverseGeocodeLocation).toHaveBeenCalledTimes(2);
+  });
+
+  await act(async () => {
+    firstReverseGeocode.resolve(createAddress('Cancelled Address'));
+    secondReverseGeocode.resolve(createAddress('Retried Address'));
+    await flush();
+  });
+
+  await waitForExpect(() => {
+    expect(lastSnapshot(snapshots)).toMatchObject({
+      address: 'Retried Address',
+      latestId: 'point-a',
+    });
+  });
+});
+
 test('delegates reverse-geocode authentication failures to the auth error handler', async () => {
   const selfUser = createUser('self@example.com', 'user-self');
   const partnerUser = createUser('partner@example.com', 'user-partner');

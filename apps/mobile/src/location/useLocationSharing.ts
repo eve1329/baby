@@ -84,7 +84,7 @@ export function useLocationSharing({
   const reconnectAttemptRef = useRef(0);
   const currentStreamTokenRef = useRef<string | null>(null);
   const appStateRef = useRef(AppState.currentState);
-  const latestReverseGeocodeIdRef = useRef<string | null>(null);
+  const activeReverseGeocodeIdRef = useRef<string | null>(null);
 
   const [latestLocation, setLatestLocation] =
     useState<PartnerLatestLocationResponse | null>(null);
@@ -261,16 +261,19 @@ export function useLocationSharing({
     const latestPoint = latestLocation?.latestLocation;
 
     if (!currentSession || !latestPoint) {
-      latestReverseGeocodeIdRef.current = null;
+      activeReverseGeocodeIdRef.current = null;
       setLatestLocationAddressState(null);
       return;
     }
 
-    if (latestReverseGeocodeIdRef.current === latestPoint.id) {
+    if (
+      latestLocationAddressState?.locationId === latestPoint.id ||
+      activeReverseGeocodeIdRef.current === latestPoint.id
+    ) {
       return;
     }
 
-    latestReverseGeocodeIdRef.current = latestPoint.id;
+    activeReverseGeocodeIdRef.current = latestPoint.id;
     setLatestLocationAddressState(null);
     let isCancelled = false;
 
@@ -280,6 +283,7 @@ export function useLocationSharing({
       latestPoint.longitude,
     ).then((address) => {
       if (!isCancelled) {
+        activeReverseGeocodeIdRef.current = null;
         setLatestLocationAddressState({
           address,
           locationId: latestPoint.id,
@@ -287,6 +291,7 @@ export function useLocationSharing({
       }
     }).catch((error) => {
       if (!isCancelled) {
+        activeReverseGeocodeIdRef.current = null;
         setLatestLocationAddressState(null);
         authErrorHandlerRef.current(
           error,
@@ -297,6 +302,9 @@ export function useLocationSharing({
 
     return () => {
       isCancelled = true;
+      if (activeReverseGeocodeIdRef.current === latestPoint.id) {
+        activeReverseGeocodeIdRef.current = null;
+      }
     };
   }, [api, latestLocation]);
 
