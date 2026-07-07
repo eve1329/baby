@@ -132,6 +132,23 @@ Check service status:
 docker compose -f deploy/docker-compose.example.yml ps
 ```
 
+## Start TLS Reverse Proxy
+
+Set the public API domain before starting the edge service:
+
+```bash
+PUBLIC_API_DOMAIN=api.your-domain.example \
+ACME_EMAIL=ops@your-domain.example \
+docker compose \
+  -f deploy/docker-compose.example.yml \
+  -f deploy/docker-compose.edge.example.yml \
+  up -d caddy
+```
+
+The Caddy service terminates HTTPS and forwards traffic to the internal API
+service at `api:3110`. Keep ports 80 and 443 reachable from the public internet
+so ACME certificate issuance can complete.
+
 ## Check Health And Readiness
 
 Liveness:
