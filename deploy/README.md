@@ -149,6 +149,22 @@ The Caddy service terminates HTTPS and forwards traffic to the internal API
 service at `api:3110`. Keep ports 80 and 443 reachable from the public internet
 so ACME certificate issuance can complete.
 
+## Back Up And Restore PostgreSQL
+
+Create a backup from the running Compose database:
+
+```bash
+deploy/scripts/backup-postgres.sh
+```
+
+Restore a backup into the running Compose database:
+
+```bash
+deploy/scripts/restore-postgres.sh deploy/backups/baby-YYYYMMDDTHHMMSSZ.dump
+```
+
+Always rehearse restore on a disposable environment before trusting backups.
+
 ## Check Health And Readiness
 
 Liveness:

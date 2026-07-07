@@ -22,3 +22,4 @@ tmp/
 .worktrees/
 apps/mobile/src/config/runtime.generated.ts
 config/environments/*.local.env
+deploy/backups/
