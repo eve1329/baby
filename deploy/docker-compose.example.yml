@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-baby}
       POSTGRES_USER: ${POSTGRES_USER:-baby}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       # postgres:18 stores PGDATA under /var/lib/postgresql/18/docker.
       - postgres-data:/var/lib/postgresql
@@ -31,7 +31,7 @@ services:
       APP_ENV: production
       HOST: 0.0.0.0
       PORT: 3110
-      DATABASE_URL: postgresql://${POSTGRES_USER:-baby}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-baby}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-baby}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-baby}
       AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?AUTH_TOKEN_SECRET is required}
       AUTH_ACCESS_TOKEN_TTL_SECONDS: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:-900}
       AUTH_REFRESH_SESSION_TTL_DAYS: ${AUTH_REFRESH_SESSION_TTL_DAYS:-30}

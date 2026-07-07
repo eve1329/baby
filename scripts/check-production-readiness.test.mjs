@@ -131,6 +131,18 @@ describe('validateProductionReadiness', () => {
     );
   });
 
+  it('rejects default database passwords outside dev', () => {
+    assert.deepEqual(
+      messagesFor(
+        'production',
+        validProductionEnv({
+          DATABASE_URL: 'postgresql://baby:change-me@db.internal:5432/baby',
+        }),
+      ),
+      ['DATABASE_URL must not use a default or placeholder database password.'],
+    );
+  });
+
   it('rejects insecure mobile API URLs outside dev', () => {
     assert.deepEqual(
       messagesFor(
@@ -155,15 +167,19 @@ describe('validateProductionReadiness', () => {
     );
   });
 
-  it('rejects example.com mobile hostnames', () => {
+  it('rejects reserved mobile placeholder hostnames', () => {
     assert.deepEqual(
       messagesFor(
         'production',
         validProductionEnv({
-          MOBILE_API_BASE_URL_ANDROID: 'https://api.example.com',
+          MOBILE_API_BASE_URL_ANDROID: 'https://api.your-domain.example',
+          MOBILE_WS_BASE_URL_ANDROID: 'wss://api.your-domain.test',
         }),
       ),
-      ['MOBILE_API_BASE_URL_ANDROID must not use an example.com hostname.'],
+      [
+        'MOBILE_API_BASE_URL_ANDROID must not use a reserved placeholder hostname.',
+        'MOBILE_WS_BASE_URL_ANDROID must not use a reserved placeholder hostname.',
+      ],
     );
   });
 

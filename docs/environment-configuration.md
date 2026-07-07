@@ -116,11 +116,11 @@ APP_ENV=production npm run mobile:build
 
 ```env
 AUTH_TOKEN_SECRET=replace-with-real-secret
-DATABASE_URL=postgresql://postgres:postgres@db.internal:5432/baby_staging
-MOBILE_API_BASE_URL_IOS=https://staging-api.example.com
-MOBILE_API_BASE_URL_ANDROID=https://staging-api.example.com
-MOBILE_WS_BASE_URL_IOS=wss://staging-api.example.com
-MOBILE_WS_BASE_URL_ANDROID=wss://staging-api.example.com
+DATABASE_URL=postgresql://baby:real-database-password@db.internal:5432/baby_staging
+MOBILE_API_BASE_URL_IOS=https://staging-api.your-real-domain.com
+MOBILE_API_BASE_URL_ANDROID=https://staging-api.your-real-domain.com
+MOBILE_WS_BASE_URL_IOS=wss://staging-api.your-real-domain.com
+MOBILE_WS_BASE_URL_ANDROID=wss://staging-api.your-real-domain.com
 ```
 
 ## 命令行为
@@ -187,10 +187,11 @@ APP_ENV=production npm run deploy:check
 这个命令会复用 `config/environments/` 的加载顺序，并拒绝以下非 dev 风险配置：
 
 - 仍使用仓库模板里的 auth secret 或 AMap key
+- `DATABASE_URL` 仍使用默认或占位数据库密码
 - `DATABASE_URL` 指向 `127.0.0.1`、`localhost`、`0.0.0.0` 或 `::1`
 - mobile API URL 不是 `https://`
 - mobile WebSocket URL 不是 `wss://`
-- mobile URL 仍使用 `example.com`
+- mobile URL 仍使用 `example.com`、`.example`、`.invalid` 或 `.test` 等保留占位域名
 
 完整部署骨架见：
 

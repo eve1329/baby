@@ -35,15 +35,15 @@ Do not commit real secrets.
 
 For local rehearsal, put real values in `config/environments/production.local.env` or provide them as shell variables.
 
-Minimum production-shaped values:
+Minimum keys to provide. Replace every placeholder before running the preflight:
 
 ```env
 AUTH_TOKEN_SECRET=replace-with-a-real-long-random-secret
 AMAP_WEB_SERVICE_KEY=replace-with-a-real-amap-web-service-key
-MOBILE_API_BASE_URL_IOS=https://api.your-domain.example
-MOBILE_API_BASE_URL_ANDROID=https://api.your-domain.example
-MOBILE_WS_BASE_URL_IOS=wss://api.your-domain.example
-MOBILE_WS_BASE_URL_ANDROID=wss://api.your-domain.example
+MOBILE_API_BASE_URL_IOS=https://api.example.com
+MOBILE_API_BASE_URL_ANDROID=https://api.example.com
+MOBILE_WS_BASE_URL_IOS=wss://api.example.com
+MOBILE_WS_BASE_URL_ANDROID=wss://api.example.com
 ```
 
 For Compose, also provide database values through an untracked `.env` file beside the compose command or shell variables:
@@ -54,13 +54,13 @@ POSTGRES_USER=baby
 POSTGRES_PASSWORD=replace-with-a-real-database-password
 AUTH_TOKEN_SECRET=replace-with-a-real-long-random-secret
 AMAP_WEB_SERVICE_KEY=replace-with-a-real-amap-web-service-key
-MOBILE_API_BASE_URL_IOS=https://api.your-domain.example
-MOBILE_API_BASE_URL_ANDROID=https://api.your-domain.example
-MOBILE_WS_BASE_URL_IOS=wss://api.your-domain.example
-MOBILE_WS_BASE_URL_ANDROID=wss://api.your-domain.example
+MOBILE_API_BASE_URL_IOS=https://api.example.com
+MOBILE_API_BASE_URL_ANDROID=https://api.example.com
+MOBILE_WS_BASE_URL_IOS=wss://api.example.com
+MOBILE_WS_BASE_URL_ANDROID=wss://api.example.com
 ```
 
-Important Task 3 update: `deploy/docker-compose.example.yml` now requires `AUTH_TOKEN_SECRET`; `docker compose ... config` and `up` fail closed when it is missing or empty.
+Important Task 3 update: `deploy/docker-compose.example.yml` now requires `POSTGRES_PASSWORD` and `AUTH_TOKEN_SECRET`; `docker compose ... config` and `up` fail closed when either is missing or empty.
 
 ## Run Production Readiness Preflight
 
@@ -68,7 +68,7 @@ Important Task 3 update: `deploy/docker-compose.example.yml` now requires `AUTH_
 APP_ENV=production npm run deploy:check
 ```
 
-The command fails if production/staging values still use checked-in placeholders, local database hosts, insecure mobile URLs, or `example.com` hostnames.
+The command fails if production/staging values still use checked-in placeholders, default database passwords, local database hosts, insecure mobile URLs, or reserved placeholder hostnames such as `example.com`, `.example`, `.invalid`, or `.test`.
 
 ## Build The API Image
 

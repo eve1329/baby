@@ -19,6 +19,24 @@ const placeholderValues = new Set([
   'replace-me-staging-amap-key',
   'replace-me-production-amap-key',
 ]);
+const defaultDatabasePasswords = new Set([
+  'change-me',
+  'changeme',
+  'password',
+  'postgres',
+  'replace-me',
+  'replace-with-a-real-database-password',
+]);
+const reservedPlaceholderDomains = [
+  'example.com',
+  'example.net',
+  'example.org',
+];
+const reservedPlaceholderTlds = [
+  'example',
+  'invalid',
+  'test',
+];
 const apiUrlKeys = [
   'MOBILE_API_BASE_URL_IOS',
   'MOBILE_API_BASE_URL_ANDROID',
@@ -69,11 +87,18 @@ export function validateProductionReadiness({ appEnv, env, loadedFiles = [] }) {
       key: 'DATABASE_URL',
       message: `DATABASE_URL must be a valid URL for APP_ENV=${appEnv}.`,
     });
-  } else if (parsedDatabaseUrl && isLocalDatabaseUrl(parsedDatabaseUrl)) {
-    errors.push({
-      key: 'DATABASE_URL',
-      message: `DATABASE_URL must not point to a local host for APP_ENV=${appEnv}.`,
-    });
+  } else if (parsedDatabaseUrl) {
+    if (isLocalDatabaseUrl(parsedDatabaseUrl)) {
+      errors.push({
+        key: 'DATABASE_URL',
+        message: `DATABASE_URL must not point to a local host for APP_ENV=${appEnv}.`,
+      });
+    } else if (usesDefaultDatabasePassword(parsedDatabaseUrl)) {
+      errors.push({
+        key: 'DATABASE_URL',
+        message: 'DATABASE_URL must not use a default or placeholder database password.',
+      });
+    }
   }
 
   for (const key of apiUrlKeys) {
@@ -88,10 +113,10 @@ export function validateProductionReadiness({ appEnv, env, loadedFiles = [] }) {
       continue;
     }
 
-    if (url && usesExampleHostname(url)) {
+    if (url && usesReservedPlaceholderHostname(url)) {
       errors.push({
         key,
-        message: `${key} must not use an example.com hostname.`,
+        message: `${key} must not use a reserved placeholder hostname.`,
       });
     }
   }
@@ -108,10 +133,10 @@ export function validateProductionReadiness({ appEnv, env, loadedFiles = [] }) {
       continue;
     }
 
-    if (url && usesExampleHostname(url)) {
+    if (url && usesReservedPlaceholderHostname(url)) {
       errors.push({
         key,
-        message: `${key} must not use an example.com hostname.`,
+        message: `${key} must not use a reserved placeholder hostname.`,
       });
     }
   }
@@ -199,8 +224,30 @@ function parseMappedIpv6ToIpv4(hostname) {
   ].join('.');
 }
 
-function usesExampleHostname(url) {
-  return url.hostname.toLowerCase().endsWith('example.com');
+function usesDefaultDatabasePassword(url) {
+  const password = decodeUrlComponent(url.password).trim().toLowerCase();
+  return defaultDatabasePasswords.has(password);
+}
+
+function decodeUrlComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function usesReservedPlaceholderHostname(url) {
+  const hostname = url.hostname.toLowerCase();
+
+  return (
+    reservedPlaceholderDomains.some((domain) => isHostnameOrSubdomain(hostname, domain)) ||
+    reservedPlaceholderTlds.some((tld) => hostname === tld || hostname.endsWith(`.${tld}`))
+  );
+}
+
+function isHostnameOrSubdomain(hostname, domain) {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
 }
 
 function formatLoadedFiles(rootDir, loadedFiles) {
