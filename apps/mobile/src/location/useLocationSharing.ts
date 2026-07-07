@@ -85,6 +85,7 @@ export function useLocationSharing({
   const currentStreamTokenRef = useRef<string | null>(null);
   const appStateRef = useRef(AppState.currentState);
   const activeReverseGeocodeIdRef = useRef<string | null>(null);
+  const latestLocationAddressIdRef = useRef<string | undefined>(undefined);
 
   const [latestLocation, setLatestLocation] =
     useState<PartnerLatestLocationResponse | null>(null);
@@ -106,9 +107,10 @@ export function useLocationSharing({
     'disconnected' | 'connecting' | 'connected'
   >('disconnected');
   const latestLocationId = latestLocation?.latestLocation?.id ?? null;
+  const latestLocationAddressId = latestLocationAddressState?.locationId;
   const latestLocationAddress =
-    latestLocationAddressState?.locationId === latestLocationId
-      ? latestLocationAddressState.address
+    latestLocationAddressId === latestLocationId
+      ? latestLocationAddressState?.address ?? null
       : null;
 
   useEffect(() => {
@@ -126,6 +128,10 @@ export function useLocationSharing({
   useEffect(() => {
     sharingStateSyncRef.current = onSharingStateSync;
   }, [onSharingStateSync]);
+
+  useEffect(() => {
+    latestLocationAddressIdRef.current = latestLocationAddressId;
+  }, [latestLocationAddressId]);
 
   const syncPendingUploadCount = useCallback(() => {
     setPendingUploadCount(queueRef.current?.snapshot().length ?? 0);
@@ -267,7 +273,7 @@ export function useLocationSharing({
     }
 
     if (
-      latestLocationAddressState?.locationId === latestPoint.id ||
+      latestLocationAddressIdRef.current === latestPoint.id ||
       activeReverseGeocodeIdRef.current === latestPoint.id
     ) {
       return;
