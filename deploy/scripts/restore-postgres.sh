@@ -18,6 +18,12 @@ PROJECT_NAME="${PROJECT_NAME:-baby}"
 POSTGRES_DB="${POSTGRES_DB:-baby}"
 POSTGRES_USER="${POSTGRES_USER:-baby}"
 
+if [ "${CONFIRM_RESTORE:-}" != "$POSTGRES_DB" ]; then
+  printf 'Refusing to restore into database "%s" without explicit confirmation.\n' "$POSTGRES_DB" >&2
+  printf 'Set CONFIRM_RESTORE=%s to overwrite objects in the target database.\n' "$POSTGRES_DB" >&2
+  exit 2
+fi
+
 docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" exec -T postgres \
   pg_restore --clean --if-exists --no-owner --no-acl \
   -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$backup_file"

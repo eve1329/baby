@@ -11,14 +11,15 @@ The skeleton is intentionally provider-neutral. It is suitable for a local rehea
 - production/staging env preflight
 - database migration command flow
 - liveness and readiness checks
+- optional Caddy TLS reverse-proxy configuration
+- manual PostgreSQL backup and restore helpers
 - mobile production runtime config flow
 
 ## What This Does Not Cover
 
 - DNS
-- TLS certificates
-- reverse proxy configuration
-- backup and restore automation
+- production-specific edge proxy cutover
+- automated backup scheduling and off-host retention
 - CI
 - managed cloud deployment
 - observability and alerting
@@ -160,10 +161,13 @@ deploy/scripts/backup-postgres.sh
 Restore a backup into the running Compose database:
 
 ```bash
+CONFIRM_RESTORE=baby \
 deploy/scripts/restore-postgres.sh deploy/backups/baby-YYYYMMDDTHHMMSSZ.dump
 ```
 
-Always rehearse restore on a disposable environment before trusting backups.
+Restore runs `pg_restore --clean --if-exists` and overwrites objects in the
+target database. Always rehearse restore on a disposable environment before
+trusting backups.
 
 ## Check Health And Readiness
 
@@ -197,4 +201,5 @@ The mobile runtime must not contain `DATABASE_URL`, `AUTH_TOKEN_SECRET`, `AMAP_W
 - Run `npm run deploy:check` before building production artifacts.
 - Run migrations before starting a new API version.
 - Use `/ready` for load balancer or Compose healthchecks.
-- Add TLS, DNS, backups, CI, and observability in later goals.
+- Add DNS, automated backup scheduling, off-host backup retention, CI, and
+  observability in later goals.
