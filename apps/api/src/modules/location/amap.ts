@@ -139,7 +139,21 @@ function readNamedField(value: unknown) {
     return null;
   }
 
-  return readOptionalString(readRecord(value).name);
+  const name = readRecord(value).name;
+
+  if (Array.isArray(name)) {
+    if (name.length === 0) {
+      return null;
+    }
+
+    if (name.some((entry) => typeof entry !== 'string')) {
+      throw unavailableError();
+    }
+
+    return readOptionalString(name[0]);
+  }
+
+  return readOptionalString(name);
 }
 
 function readRecord(value: unknown): Record<string, unknown> {

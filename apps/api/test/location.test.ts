@@ -262,6 +262,51 @@ describe('location sync and history flows', () => {
     });
   });
 
+  it('treats empty AMap nested name arrays as absent optional fields', async () => {
+    const { viewer } = await createSharedPair(app);
+
+    mockedFetch.mockResolvedValue(new Response(JSON.stringify({
+      status: '1',
+      info: 'OK',
+      infocode: '10000',
+      regeocode: {
+        formatted_address: '上海市黄浦区南京东路街道上海市人民政府',
+        addressComponent: {
+          country: '中国',
+          province: '上海市',
+          city: [],
+          district: '黄浦区',
+          township: '南京东路街道',
+          adcode: '310101',
+          neighborhood: { name: [], type: [] },
+          building: {
+            name: '上海市人民政府',
+            type: '政府机构及社会团体;政府机关;省直辖市级政府及事业单位',
+          },
+        },
+      },
+    }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    }));
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/location/reverse-geocode?latitude=31.2304&longitude=121.4737',
+      headers: bearer(viewer.accessToken),
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json<LocationReverseGeocodeResponse>()).toMatchObject({
+      provider: 'amap',
+      formattedAddress: '上海市黄浦区南京东路街道上海市人民政府',
+      neighborhood: null,
+      building: '上海市人民政府',
+    });
+  });
+
   it('rejects invalid reverse-geocode coordinates before calling AMap', async () => {
     const { viewer } = await createSharedPair(app);
 
