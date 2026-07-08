@@ -4,6 +4,11 @@ This directory contains a Docker Compose-oriented deployment skeleton for the Ba
 
 The skeleton is intentionally provider-neutral. It is suitable for a local rehearsal, a small VPS, or as a reference for a later managed platform setup.
 
+For the current `https://gptch.cloud/baby0421/` production deployment, use the
+raw Docker/nginx profile in [`baby0421-gptch.md`](baby0421-gptch.md). That file
+documents the live host, paths, container names, release flow, rollback checks,
+and backup setup. This README remains the provider-neutral Compose reference.
+
 ## What This Covers
 
 - API container build
