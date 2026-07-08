@@ -270,8 +270,28 @@ The host-local backup setup is:
 - Script: `/root/baby0421/deploy/backup-postgres.sh`
 - Cron: `/etc/cron.d/baby0421-postgres-backup`
 - Schedule: daily at 03:17 UTC
-- Retention: 14 days
+- Retention: 14 days on the server
 - Directory: `/root/baby0421/backups/postgres/`
+- Encryption passphrase file: `/root/baby0421/deploy/backup-encryption.pass`
+
+The backup script creates encrypted PostgreSQL custom-format dumps:
+
+```text
+/root/baby0421/backups/postgres/baby-YYYYMMDDTHHMMSSZ.dump.enc
+/root/baby0421/backups/postgres/baby-YYYYMMDDTHHMMSSZ.dump.enc.sha256
+```
+
+The plaintext `.dump` is only a temporary file during the backup run. The
+encrypted artifact and checksum are mode `600`.
+
+Keep a copy of the encryption passphrase outside the server, for example in a
+password manager and at:
+
+```text
+$HOME/Backups/baby0421/backup-encryption.pass
+```
+
+Do not commit, paste, or print the passphrase.
 
 Run a manual backup:
 
@@ -279,17 +299,58 @@ Run a manual backup:
 ssh root@155.103.156.2 '/root/baby0421/deploy/backup-postgres.sh'
 ```
 
-Verify a dump can be read:
+Verify the newest encrypted backup on the server:
 
 ```bash
-ssh root@155.103.156.2 "
-  DUMP=\$(ls -1t /root/baby0421/backups/postgres/*.dump | head -n 1)
-  docker exec -i baby0421-postgres pg_restore --list < \"\$DUMP\" >/dev/null
-"
+ssh root@155.103.156.2 '
+  set -eu
+  cd /root/baby0421/backups/postgres
+  LATEST="$(ls -1t baby-*.dump.enc | head -n 1)"
+  sha256sum -c "$LATEST.sha256"
+'
 ```
 
-This is not yet an off-host backup. Add remote replication before relying on it
-for disaster recovery.
+Pull encrypted backups to the Mac:
+
+```bash
+mkdir -p "$HOME/Backups/baby0421/postgres"
+rsync -avz --ignore-existing \
+  'root@155.103.156.2:/root/baby0421/backups/postgres/*.dump.enc*' \
+  "$HOME/Backups/baby0421/postgres/"
+```
+
+Verify the newest pulled backup on macOS:
+
+```bash
+cd "$HOME/Backups/baby0421/postgres"
+LATEST="$(ls -1t baby-*.dump.enc | head -n 1)"
+shasum -a 256 -c "$LATEST.sha256"
+```
+
+Decrypt a pulled backup into a temporary local file:
+
+```bash
+cd "$HOME/Backups/baby0421/postgres"
+LATEST="$(ls -1t baby-*.dump.enc | head -n 1)"
+DECRYPTED="${LATEST%.enc}.verify.dump"
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+  -pass "file:$HOME/Backups/baby0421/backup-encryption.pass" \
+  -in "$LATEST" \
+  -out "$DECRYPTED"
+chmod 600 "$DECRYPTED"
+```
+
+Inspect the decrypted archive with the production Postgres image before trusting
+the backup:
+
+```bash
+ssh root@155.103.156.2 \
+  'docker exec -i baby0421-postgres pg_restore --list >/dev/null' < "$DECRYPTED"
+rm -f "$DECRYPTED"
+```
+
+This workflow creates a practical off-host copy when the Mac pull command is
+run. It is not object storage and it is not automatically pulled by the Mac.
 
 ## Rollback
 
@@ -317,8 +378,7 @@ Then rerun the public verification checks.
 
 ## Known Gaps
 
-- No off-host Postgres backup replication yet.
+- No object-storage backup target yet; off-host protection depends on regularly
+  running the documented Mac pull command.
 - No alerting for backup failures, container restarts, or readiness failures.
 - This is not blue/green; API replacement briefly stops the existing container.
-- No git remote is configured in the local repo, so local commits cannot yet be
-  pushed or turned into a pull request from this checkout.
